@@ -256,5 +256,35 @@ do
     check(news.story(false, 80, 1) == 26 and news.story(false, 0, 2) == 46, "news: losses")
 end
 
+do
+    -- the tournament economy
+    local E = require("game.economy")
+    local p = { har = 0, money = 2000, arm_power = 0, leg_power = 0, arm_speed = 0, leg_speed = 0,
+                armor = 0, stun_resistance = 0, power = 0, agility = 0, endurance = 0, rank = 11 }
+    check(E.upgrade_price(p, "arm_power") == 380 * 1 * 2, "economy: first arm upgrade")
+    check(E.upgrade_price(p, "armor") == 380 * 5, "economy: armor costs x5")
+    check(E.upgrade(p, "arm_power") and p.money == 1240 and p.arm_power == 1, "economy: buy")
+    check(E.upgrade_price(p, "arm_power") == 380 * 3 * 2, "economy: second level")
+    p.armor = 5
+    check(not E.can_upgrade(p, "armor"), "economy: Jaguar armor tops out at 5")
+    check(E.training_price(p, "power") == 50 and E.train(p, "power") and p.power == 1, "economy: training")
+    check(E.har_value({ har = 0 }) == 14000, "economy: a bare Jaguar is worth 70%")
+    check(E.format(1234567) == "1,234,567" and E.format(-1500) == "-1,500" and E.format(12) == "12", "economy: format")
+    local seq = { 3, 0, 1, 2 }
+    local i = 0
+    local rnd = function(n) i = i + 1; return (seq[(i - 1) % #seq + 1]) % n end
+    local ai = { har = 255, money = 30000, arm_power = 0, leg_power = 0, arm_speed = 0, leg_speed = 0, armor = 0, stun_resistance = 0 }
+    E.buy_random_har(ai, rnd)
+    check(ai.har ~= 255 and ai.money == 30000 - E.HAR_PRICE[ai.har], "economy: AI buys a HAR")
+    E.buy_random_upgrades(ai, rnd)
+    local cheapest = math.huge
+    for _, u in ipairs(E.UPGRADES) do
+        if E.can_upgrade(ai, u.key) then cheapest = math.min(cheapest, E.upgrade_price(ai, u.key)) end
+    end
+    check(ai.money < cheapest, "economy: AI spends until it can't")
+    local C = require("game.career")
+    check(C.filename("Ace Pilot!") == "ACE_PILOT_.CHR", "career: save name")
+end
+
 if fails > 0 then error(fails .. " Lua test(s) failed") end
 print("all Lua tests passed")
