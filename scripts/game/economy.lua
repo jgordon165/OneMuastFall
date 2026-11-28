@@ -67,27 +67,36 @@ function M.train(p, stat)
     return true
 end
 
---- What the HAR and its upgrades are worth (OpenOMF's update_total_value:
---- 70% of what was paid).
+--- What the HAR and its upgrades are worth: 85% of its price and of every
+--- upgrade level bought. [OG] MASTER.DAT's 0x3c764 (OpenOMF: 70%, and
+--- one level short).
 function M.har_value(p)
-    local v = M.HAR_PRICE[p.har] or 0
-    for _, u in ipairs(M.UPGRADES) do
-        for lvl = 1, (p[u.key] or 0) - 1 do
-            v = v + M.UPGRADE_BASE[p.har] * M.LEVEL_MULT[lvl] * u.factor
-        end
-    end
-    return v * 70 // 100
-end
-
---- A trade-in: 70% of the HAR and its upgrades (OpenOMF's trade value).
-function M.trade_value(p)
     local v = M.HAR_PRICE[p.har] or 0
     for _, u in ipairs(M.UPGRADES) do
         for lvl = 1, (p[u.key] or 0) do
             v = v + M.UPGRADE_BASE[p.har] * M.LEVEL_MULT[lvl] * u.factor
         end
     end
-    return v * 70 // 100
+    return v * 85 // 100
+end
+
+--- A trade-in is worth the same.
+M.trade_value = M.har_value
+
+--- What an upgrade's current level sells back for: 70% of its price
+--- (factor x 70 / 100, in integers). [OG] 0x3c764 (OpenOMF: 85%)
+function M.sell_price(p, key)
+    local lvl = p[key] or 0
+    if lvl <= 0 then return 0 end
+    return M.UPGRADE_BASE[p.har] * M.LEVEL_MULT[lvl] * (M.UPGRADE[key].factor * 70) // 100
+end
+
+function M.sell(p, key)
+    local price = M.sell_price(p, key)
+    if price <= 0 then return false end
+    p.money = p.money + price
+    p[key] = p[key] - 1
+    return true
 end
 
 --- Buys a HAR the pilot can afford at random (an opponent with HAR 255).
@@ -111,22 +120,33 @@ function M.buy_random_upgrades(p, rnd)
     end
 end
 
+-- (1 + 0.1 (rank - 1)) squared (the first factor rounded to a float) x
+-- (1 + 0.2 (rank - 1))
 local function rank_scale(rank)
     local r = rank - 1
-    local a, b = r * 0.1 + 1.0, r * 0.2 + 1.0
-    return b * a * a
+    local a = r * 0.1 + 1.0
+    local af = string.unpack("f", string.pack("f", a))
+    return af * a * (r * 0.2 + 1.0)
 end
 
---- The winner's purse for beating `loser` (OpenOMF's calculate_winnings;
---- the rank bonus table is the original's).
+local function trunc(x) return x < 0 and -math.floor(-x) or math.floor(x) end
+
+--- The purse for beating `loser`. [OG] MASTER.DAT 0x63ecf..0x64038:
+---   loser's worth = (his value + money) / 45 + his winnings   (integers)
+---   w = loser's worth + (your value - 17,000 - 500) / rank scale / 30
+---   w = w + the tournament's rank money x the bonus for your rank (5 past 34)
+---   w = w x 0.7, then x the tournament's winnings multiplier
+--- truncated to whole K after each step.
 function M.winnings(winner, loser, multiplier)
     winner.total_value = M.har_value(winner)
     loser.total_value = M.har_value(loser)
     local adjusted = winner.total_value - M.HAR_PRICE[0] * 85 // 100 - 500
-    local loser_value = (loser.total_value + loser.money) / 45.0 + (loser.winnings or 0)
-    local w = loser_value + adjusted / rank_scale(math.max(1, winner.rank)) / 30.0
-    w = w + (winner.trn_rank_money or 0) * (M.RANK_BONUS[math.max(1, winner.rank)] or 5)
-    return math.floor(w * 0.7 * (multiplier or 1))
+    local loser_value = (loser.total_value + loser.money) // 45 + (loser.winnings or 0)
+    local rank = math.max(1, winner.rank or 1)
+    local w = trunc(loser_value + adjusted / rank_scale(rank) / 30)
+    w = trunc(w + (winner.trn_rank_money or 0) * (rank - 1 < 34 and M.RANK_BONUS[rank] or 5))
+    w = trunc(w * 0.7)
+    return trunc(w * (multiplier or 1))
 end
 
 --- The money the tournament pays per rank (OpenOMF's sd_chr_from_trn).
@@ -137,31 +157,36 @@ function M.rank_money(p, ranked, assumed_initial_value)
     return (ranked + 10) * 0.5 + extra // 15
 end
 
---- Plug's repair bill (OpenOMF's arena_end, which calls its own formula
---- a placeholder; MASTER.DAT's is still to be traced): a win costs the
---- damage taken as a share of 1% of the HAR's trade value, a loss all of it.
-function M.repair_cost(p, won, health_pct)
-    local v = M.trade_value(p) // 100
-    if won then return math.floor((1 - (health_pct or 100) / 100) * v) end
-    return v
+-- [OG] 0x823dc: how dear each HAR is to fix
+M.REPAIR_FACTOR = { [0] = 1.05, 1.10, 1.00, 1.25, 1.12, 1.14, 1.05, 1.10, 1.20, 1.27, 1.42 }
+
+--- Plug's repair bill, from the HP your HAR lost. [OG] MASTER.DAT 0x63a90:
+---   (max HP - HP) x 0.55 x (S / 37 + 0.77) x the HAR's factor, where
+---   S = 8 (arm speed + leg speed + arm power + leg power) + 4 armor
+---       + 10 stun resistance
+function M.repair_cost(p, hp_max, hp)
+    local S = 8 * ((p.arm_speed or 0) + (p.leg_speed or 0) + (p.arm_power or 0) + (p.leg_power or 0))
+              + 4 * (p.armor or 0) + 10 * (p.stun_resistance or 0)
+    local lost = math.max(0, (hp_max or 0) - math.max(0, hp or 0))
+    return trunc(lost * 0.55 * (S / 37 + 0.77) * (M.REPAIR_FACTOR[p.har] or 1))
 end
 
 M.SOLD_NAMES = { arm_power = "ARM POWER", arm_speed = "ARM SPEED", leg_power = "LEG POWER",
                  leg_speed = "LEG SPEED", stun_resistance = "STUN RES.", armor = "ARMOR PLATE" }
 
---- In debt after a loss, Plug sells the priciest upgrade for 85% of its
---- level's price (OpenOMF's sell_highest_value_upgrade). Returns what he
---- sold ("LEVEL 3 ARM POWER"), or nil.
+--- In debt after a fight, Plug sells the priciest upgrade at its sell
+--- price, preferring arm speed, leg speed, arm power, leg power, stun
+--- resistance, armor on a tie. [OG] 0x3cbb0. Returns what he sold
+--- ("LEVEL 3 ARM SPEED"), or nil when there's nothing to sell.
 function M.sell_highest(p)
     local best, key = 0, nil
-    for _, k in ipairs({ "arm_power", "arm_speed", "leg_power", "leg_speed", "stun_resistance", "armor" }) do
-        local price = M.UPGRADE_BASE[p.har] * (M.LEVEL_MULT[p[k] or 0] or 0) * M.UPGRADE[k].factor
+    for _, k in ipairs({ "arm_speed", "leg_speed", "arm_power", "leg_power", "stun_resistance", "armor" }) do
+        local price = M.sell_price(p, k)
         if price > best then best, key = price, k end
     end
     if not key then return nil end
-    p.money = p.money + math.floor(best * 0.85)
-    local sold = string.format("LEVEL %d %s", p[key] + 1, M.SOLD_NAMES[key])
-    p[key] = p[key] - 1
+    local sold = string.format("LEVEL %d %s", p[key], M.SOLD_NAMES[key])
+    M.sell(p, key)
     return sold
 end
 

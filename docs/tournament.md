@@ -128,12 +128,14 @@ Money is shown in thousands: the North American Open's description says
 | HAR prices | Jaguar 20,000, Shadow 36,000, Thorn 26,000, Pyros 28,000, Electra 29,000, Katana 32,000, Shredder 25,000, Flail 30,000, Gargoyle 24,000, Chronos 22,000, Nova 75,000 | **[OG]** MASTER.DAT `0x81d2c`, same as OpenOMF |
 | Upgrade base price per HAR | 380, 400, 350, 400, 500, 330, 420, 370, 450, 360, 700 | **[OG]** `0x81fe4` |
 | Upgrade level multipliers | 0, 1, 3, 7, 12, 18, 30, 50, 75, 120 | **[OG]** `0x82010` |
-| Upgrade price | base × level multiplier × 2 for arm/leg power and speed, × 5 for armor, × 3 for stun resistance | [OpenOMF] |
+| Upgrade price | base × multiplier of the level you buy × 2 for arm/leg power and speed, × 5 for armor, × 3 for stun resistance | **[OG]** `0x3c764` (buying) |
+| Upgrade sell price | 70% of the current level's price (× 140, 350, 210 / 100) | **[OG]** `0x3c764` (OpenOMF: 85%) |
 | Upgrade limits per HAR | not found as a table in the executable | [OpenOMF] values, [?] origin |
 | Training (POWER/AGILITY/ENDURANCE) | the original stores price ÷ 10: 5, 8, 12, 18, 24, 30, 45, 60, 80, 110, 150, 250, 400, 700, 1,000, 1,400, 2,000, 2,800, 4,000, 5,500, 7,500, 10,000, 14,000, 20,000, **30,000** | **[OG]** `0x81e04`. OpenOMF has the same values × 10 but stops one level short |
-| Trade-in value | 70% of the HAR and its upgrades | [OpenOMF] |
-| Winnings | uses the loser's value and money, his winnings, your rank and the tournament multiplier (`calculate_winnings`) | [OpenOMF]; its rank-bonus table matches the original's at `0x82398` **[OG]**, the formula is unchecked |
-| Repair cost | OpenOMF calls its own formula "completely bogus" | **[?]**: to trace in MASTER.DAT, from the report at `0x64300` |
+| A pilot's value (trade-in, winnings) | 85% of the HAR's price plus every upgrade level bought | **[OG]** `0x3c764` (OpenOMF: 70%, one level short) |
+| Winnings | loser's worth = (his value + money) ÷ 45 + his winnings (integers); w = worth + (your value − 17,000 − 500) ÷ rank scale ÷ 30; + rank money × the bonus for your rank (5 past rank 34); × 0.7; × the tournament's multiplier; truncated after each step. Rank scale = (1 + 0.1 (rank − 1))² × (1 + 0.2 (rank − 1)) | **[OG]** `0x63ecf`..`0x64038` (Watcom soft-float calls), bonus table `0x82398` |
+| Repair cost | (max HP − HP left) × 0.55 × (S ÷ 37 + 0.77) × the HAR's factor; S = 8 × (arm speed + leg speed + arm power + leg power) + 4 × armor + 10 × stun resistance; factors Jaguar 1.05, Shadow 1.10, Thorn 1.00, Pyros 1.25, Electra 1.12, Katana 1.14, Shredder 1.05, Flail 1.10, Gargoyle 1.20, Chronos 1.27, Nova 1.42. Win or lose | **[OG]** `0x63a90`, factors `0x823dc` |
+| In debt after a fight | win or lose: Plug sells the priciest upgrade (ties: arm speed, leg speed, arm power, leg power, stun, armor) and clears what's still owed; with none to sell, a warning; already in debt before the fight, you're out (rank 0, no tournament) | **[OG]** `0x63f..0x6417e`, `0x3cbb0` |
 | Score multiplier | 50 / 100 / 150 / 200 by the pilot's tournament difficulty (ALUMINUM .. HEAVY METAL) | **[OG]** fight start, `0x30cba`; for the arena to use in tournament fights |
 
 ### What upgrades do in a fight [OpenOMF]
@@ -190,18 +192,18 @@ The VS screen and the newsroom are needed by the one-player game too
    Plug's verdict and the save → the newsroom (names and pronouns from the
    photos) → Plug's financial report (VS.BK: winnings, bonuses, repairs,
    profit, both sides' fight statistics) → the mechlab. Esc in the fight
-   forfeits. In debt Plug sells your priciest upgrade; with nothing to
-   sell you get a warning, then you're out. The winnings and repair
-   formulas are OpenOMF's for now (step 5 checks them against MASTER.DAT);
-   the scrapes on the HAR in Plug's hangar are still missing.
-5. **Economy:** TRAINING COURSES, BUY, SELL, upgrades, repair cost (traced
-   in MASTER.DAT first), the going-broke rules.
+   forfeits. The scrapes on the HAR in Plug's hangar are still missing.
+5. **Economy** (done): TRAINING COURSES (the three trainers, the original's
+   25 prices), BUY and SELL (the six upgrades to each HAR's limits, the
+   three colours, TRADE ROBOT among the HARs you can afford), each with the
+   original's confirm question; and the money traced in MASTER.DAT: value,
+   sell price, winnings, repair cost and the debt rules (table above).
 6. **Challengers:** the newsroom challenge, enhancements, champion
    cutscenes and HAR endings, moving between tournaments.
 7. **The rest:** SIM, and the AI using each pilot's attitude, preferences
    and learning.
 
-Open questions to settle in MASTER.DAT as each phase is built: the repair
-formula, where the upgrade limits come from, how "fight only once"
+Open questions to settle in MASTER.DAT as each phase is built: where the
+upgrade limits come from, how "fight only once"
 pilots are retired, how an unranked challenger's rank works, and CHR's
 unknown bytes (20 after the pilot block, 25 in each opponent's 68).

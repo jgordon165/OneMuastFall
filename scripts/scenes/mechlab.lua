@@ -155,9 +155,10 @@ local function in_trn(self) return self.c ~= nil and (self.c.pilot.rank or 0) ~=
 function M:main_menu()
     self.mode = "main"
     self.hint_override = nil
+    self.side = nil
     self:show(self.c)
     local s = self
-    local function later() return false end   -- the economy (step 5) and SIM aren't in yet
+    local function later() return false end   -- SIM isn't in yet
     self.menu = labmenu.new(self.bk, {
         sheet = 2, anim = 8,
         buttons = {
@@ -168,9 +169,12 @@ function M:main_menu()
                   return e and fmt(537, e.pilot.name) or ""
               end,
               on = function() s:arena() end },
-            { label = "TRAINING COURSES", pad = { top = 22 }, enabled = later, hint = clean(538) },
-            { label = "BUY", valign = "top", pad = { left = 2 }, enabled = later, hint = clean(539) },
-            { label = "SELL", valign = "top", pad = { left = 2 }, enabled = later, hint = clean(540) },
+            { label = "TRAINING COURSES", pad = { top = 22 }, enabled = function() return in_trn(s) end,
+              hint = clean(538), on = function() s:training_menu() end },
+            { label = "BUY", valign = "top", pad = { left = 2 }, enabled = function() return in_trn(s) end,
+              hint = clean(539), on = function() s:shop_menu(false) end },
+            { label = "SELL", valign = "top", pad = { left = 2 }, enabled = function() return in_trn(s) end,
+              hint = clean(540), on = function() s:shop_menu(true) end },
             { label = "LOAD", pad = { top = 12 }, hint = clean(541), on = function() s:browse("load") end },
             { label = "NEW", pad = { top = 12 }, hint = clean(542), on = function() s:new_pilot() end },
             { label = "DELETE", pad = { top = 12 }, hint = clean(543), on = function() s:browse("delete") end },
@@ -208,6 +212,180 @@ function M:select_menu(title, left, right, pick, back)
         title = { title, 87, 155, 150, 10 },
     })
     self.back = back
+end
+
+---------------------------------------------------------------- the shops
+
+-- TRAINING COURSES (OpenOMF's lab_menu_training): three trainers, each
+-- course a level of POWER, AGILITY or ENDURANCE at the original's prices
+function M:training_menu()
+    self.mode = "training"
+    local s, p = self, self.c.pilot
+    local function course(stat, trainer, ask, hint)
+        return {
+            label = ({ power = clean(448), agility = clean(449), endurance = clean(450) })[stat],
+            valign = "top", pad = { left = 2 },
+            enabled = function()
+                local price = economy.training_price(p, stat)
+                return price ~= nil and price <= p.money
+            end,
+            hint = function()
+                local price = economy.training_price(p, stat)
+                s.side = { clean(trainer), price and career.money(price) or clean(477) }
+                return clean(hint)
+            end,
+            on = function()
+                local price = economy.training_price(p, stat)
+                s:ask(fmt(ask, career.money(price)), function(yes)
+                    if yes and economy.train(p, stat) then career.save(s.c) end
+                end)
+            end,
+        }
+    end
+    self.menu = labmenu.new(self.bk, {
+        sheet = 1, anim = 9,
+        buttons = {
+            course("power", 512, 515, 533),
+            course("agility", 513, 516, 534),
+            course("endurance", 514, 517, 535),
+            { label = "DONE", vertical = true, pad = { top = 1 },
+              hint = function() s.side = nil; return clean(536) end,
+              on = function() s:main_menu() end },
+        },
+    })
+    self.back = function() s:main_menu() end
+end
+
+local UPGRADE_TEXT = {   -- the label, the help to buy / sell, ENGLISH.DAT's "ARM" / "LEG"
+    arm_power = { "ARM POWER", 554, 553, 622 }, leg_power = { "LEG POWER", 556, 555, 623 },
+    arm_speed = { "ARM SPEED", 558, 557, 622 }, leg_speed = { "LEG SPEED", 560, 559, 623 },
+    armor = { "ARMOR", 562, 561 }, stun_resistance = { "STUN RES.", 564, 563 },
+}
+local ASK = {   -- PURCHASE / SELL LEVEL %d ... FOR %s?
+    arm_power = { 524, 523, 622 }, leg_power = { 524, 523, 623 }, arm_speed = { 522, 521, 622 },
+    leg_speed = { 522, 521, 623 }, armor = { 528, 527 }, stun_resistance = { 526, 525 },
+}
+
+-- BUY / SELL (OpenOMF's lab_menu_customize): the HAR's three colours, its
+-- six upgrades, TRADE ROBOT, DONE; the HAR's picture and the price beside
+function M:shop_menu(selling)
+    self.mode = selling and "sell" or "buy"
+    local s, p = self, self.c.pilot
+    local function color(field, hint_buy, hint_sell)
+        return { hint = function() s.side = nil; return clean(selling and hint_sell or hint_buy) end,
+                 on = function()
+                     p[field] = ((p[field] or 16) + 1) % 17
+                     career.save(s.c)
+                 end }
+    end
+    local function upgrade(key)
+        local t, a = UPGRADE_TEXT[key], ASK[key]
+        local limb = t[4] and clean(t[4]):lower() or ""
+        return {
+            label = t[1], pad = { top = 1 },
+            enabled = function()
+                if selling then return economy.sell_price(p, key) > 0 end
+                return economy.can_upgrade(p, key) and economy.upgrade_price(p, key) <= p.money
+            end,
+            hint = function()
+                local price = selling and economy.sell_price(p, key) or economy.upgrade_price(p, key)
+                local lvl = selling and (p[key] or 0) or (p[key] or 0) + 1
+                local avail = selling and price > 0 or (not selling and economy.can_upgrade(p, key))
+                s.side = { t[1] .. ":\n\n" .. clean(selling and 489 or 490),
+                           avail and (fmt(491, lvl) .. "\n\n" .. career.money(price)) or (clean(477) .. "\n\n" .. clean(477)) }
+                return fmt(selling and t[3] or t[2], limb)
+            end,
+            on = function()
+                local price = selling and economy.sell_price(p, key) or economy.upgrade_price(p, key)
+                local lvl = selling and (p[key] or 0) or (p[key] or 0) + 1
+                local msg = clean(selling and a[2] or a[1])
+                msg = msg:gsub("%%d", tostring(lvl), 1)
+                if a[3] then msg = msg:gsub("%%s", (clean(a[3]):gsub("%%", "%%%%")), 1) end
+                msg = msg:gsub("%%s", (career.money(price):gsub("%%", "%%%%")), 1)
+                s:ask(msg, function(yes)
+                    if not yes then return end
+                    local ok = selling and economy.sell(p, key) or (not selling and economy.upgrade(p, key))
+                    if ok then career.save(s.c) end
+                end)
+            end,
+        }
+    end
+    self.menu = labmenu.new(self.bk, {
+        sheet = 0, anim = 3,
+        buttons = {
+            color("color1", 548, 547), color("color3", 552, 551), color("color2", 550, 549),
+            upgrade("arm_power"), upgrade("leg_power"), upgrade("arm_speed"), upgrade("leg_speed"),
+            upgrade("armor"), upgrade("stun_resistance"),
+            { label = "TRADE ROBOT",
+              hint = function()
+                  local list = M.trades(p)
+                  local names = {}
+                  for i = 1, math.min(5, #list) do names[i] = clean(31 + list[i]):upper() end
+                  s.side = #list == 0 and { clean(488), "" } or { clean(461), table.concat(names, "\n") }
+                  return clean(selling and 565 or 566)
+              end,
+              enabled = function() return #M.trades(p) > 0 end,
+              on = function() s:trade_menu(selling) end },
+            { label = "DONE", vertical = true, pad = { top = 1 },
+              hint = function() s.side = nil; return clean(selling and 567 or 568) end,
+              on = function() s:main_menu() end },
+        },
+    })
+    self.back = function() s:main_menu() end
+end
+
+--- The HARs you could trade yours for: the others your money and your
+--- HAR's worth cover.
+function M.trades(p)
+    local out, have = {}, p.money + economy.trade_value(p)
+    for h = 0, 9 do
+        if h ~= p.har and economy.HAR_PRICE[h] <= have then out[#out + 1] = h end
+    end
+    return out
+end
+
+-- TRADE ROBOT: browse the HARs you can afford on the platform, SELECT asks
+-- (ENGLISH.DAT 518..520) and swaps; the new HAR starts without upgrades
+function M:trade_menu(selling)
+    local p = self.c.pilot
+    local list = M.trades(p)
+    if #list == 0 then return end
+    self.mode = "trade"
+    self.trade_list, self.trade_index = list, 1
+    local s = self
+    local function preview()
+        local t = setmetatable({ pilot = setmetatable({ har = s.trade_list[s.trade_index], arm_power = 0,
+            leg_power = 0, arm_speed = 0, leg_speed = 0, armor = 0, stun_resistance = 0 }, { __index = p }) },
+            { __index = s.c })
+        s:show(t)
+        local h = s.trade_list[s.trade_index]
+        s.side = { clean(31 + h):upper(), career.money(economy.HAR_PRICE[h]) }
+    end
+    local function step(d)
+        s.trade_index = (s.trade_index - 1 + d) % #s.trade_list + 1
+        preview()
+    end
+    local function pick()
+        local h = s.trade_list[s.trade_index]
+        local mine, theirs = clean(31 + p.har):upper(), clean(31 + h):upper()
+        local value, price = economy.trade_value(p), economy.HAR_PRICE[h]
+        local msg
+        if value == price then msg = fmt(520, mine, theirs)
+        elseif value > price then msg = fmt(518, mine, theirs, career.money(value - price))
+        else msg = fmt(519, mine, career.money(price - value), theirs) end
+        s:ask(msg, function(yes)
+            if not yes then return end
+            p.money = p.money + value - price
+            p.har = h
+            for _, u in ipairs(economy.UPGRADES) do p[u.key] = 0 end
+            p.har_trades = (p.har_trades or 0) + 1
+            career.save(s.c)
+            s:shop_menu(selling)
+        end)
+    end
+    self:select_menu(clean(460), function() step(-1) end, function() step(1) end, pick,
+        function() s:shop_menu(selling) end)
+    preview()
 end
 
 -- LOAD / DELETE: every save but the loaded one
@@ -502,6 +680,7 @@ end
 
 function M:draw()
     self.blink = self.blink or 0
+    local hint = self:hint_text() or ""   -- (sets the shops' price labels)
     self.stage:load_palette(0)
     local shown = self.view
     if self.mode == "photo" or self.mode == "difficulty" then shown = self.new end
@@ -527,8 +706,24 @@ function M:draw()
 
     if self.mode == "name" then self:draw_name()
     elseif self.menu then self.menu:draw() end
+    if (self.mode == "buy" or self.mode == "sell") and self.c then
+        -- the HAR's picture in the panel (animation 5, by HAR)
+        local pic = self.bk.anims[5] and self.bk.anims[5].sprites[(self.c.pilot.har or 0) + 1]
+        if pic then gfx.draw(pic.img, pic.x, pic.y) end
+    end
+    if self.side and self.menu then
+        if self.mode == "training" then
+            text.box(self.side[1], 200, 148, 90, 30, { color = 0xA5, align = "left" })
+            text.box(self.side[2], 200, 186, 90, 8, { color = 0xA7, align = "left" })
+        elseif self.mode == "trade" then
+            text.box(self.side[1] .. "  " .. self.side[2], 87, 147, 150, 8, { color = 0xA7 })
+        else
+            text.box(self.side[1], 210, 150, 90, 40, { color = 0xA5, align = "left", line = 8 })
+            text.box(self.side[2], 210, 158, 90, 40, { color = 0xA7, align = "left", line = 8 })
+        end
+    end
 
-    text.box(self:hint_text() or "", 32, 131, 248, 13, { color = M.YELLOW, valign = "middle" })
+    text.box(hint, 32, 131, 248, 13, { color = M.YELLOW, valign = "middle" })
     if self.dialog then self.dialog:draw(self.bk) end
 end
 

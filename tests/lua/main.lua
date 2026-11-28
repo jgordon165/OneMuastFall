@@ -268,7 +268,14 @@ do
     p.armor = 5
     check(not E.can_upgrade(p, "armor"), "economy: Jaguar armor tops out at 5")
     check(E.training_price(p, "power") == 50 and E.train(p, "power") and p.power == 1, "economy: training")
-    check(E.har_value({ har = 0 }) == 14000, "economy: a bare Jaguar is worth 70%")
+    check(E.har_value({ har = 0 }) == 17000, "economy: a bare Jaguar is worth 85%")
+    check(E.har_value({ har = 0, arm_power = 2 }) == (20000 + 380 * 1 * 2 + 380 * 3 * 2) * 85 // 100,
+          "economy: value counts every level bought")
+    check(E.sell_price({ har = 0, armor = 2 }, "armor") == 380 * 3 * 350 // 100, "economy: armor sells for 70%")
+    -- Plug's bill: 100 HP lost on a bare Jaguar = 100 x 0.55 x 0.77 x 1.05
+    check(E.repair_cost({ har = 0 }, 300, 200) == 44, "economy: repair, bare")
+    -- with arm speed 2 and stun 1: S = 26, x (26/37 + 0.77)
+    check(E.repair_cost({ har = 3, arm_speed = 2, stun_resistance = 1 }, 300, 0) == 303, "economy: repair, upgraded")
     check(E.format(1234567) == "1,234,567" and E.format(-1500) == "-1,500" and E.format(12) == "12", "economy: format")
     local seq = { 3, 0, 1, 2 }
     local i = 0
@@ -332,7 +339,7 @@ do
     c = career()
     c.pilot.money, c.pilot.armor = -500, 2
     r = T.result(c, c.enemies[2], false, { health = { 0, 50 } }, 0, zero)
-    check(r.plug == T.PLUG.SOLD_UPGRADE and r.sold == "LEVEL 3 ARMOR PLATE" and c.pilot.armor == 1, "tournament: Plug sells an upgrade")
+    check(r.plug == T.PLUG.SOLD_UPGRADE and r.sold == "LEVEL 2 ARMOR PLATE" and c.pilot.armor == 1, "tournament: Plug sells an upgrade")
     c = career()
     c.pilot.money = -500
     r = T.result(c, c.enemies[2], false, { health = { 0, 50 } }, 0, zero)

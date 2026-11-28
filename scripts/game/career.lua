@@ -161,14 +161,14 @@ end
 --- 48..95): their three ALTPALS bands, or `palette` (48 colours, from the
 --- save or the TRN) while no colours are chosen (16).
 function M.load_colors(altpal, slot, pilot, palette)
-    if altpal and (pilot.color1 or 16) < 16 then
-        for band, col in ipairs({ pilot.color1, pilot.color2 or pilot.color1, pilot.color3 or pilot.color1 }) do
-            local src = col * 16
-            gfx.set_base(altpal:sub(src * 3 + 1, (src + 16) * 3), slot * 48 + (band - 1) * 16)
+    local pal = palette or pilot.palette
+    for band, col in ipairs({ pilot.color1 or 16, pilot.color2 or 16, pilot.color3 or 16 }) do
+        local dst = slot * 48 + (band - 1) * 16
+        if altpal and col < 16 then
+            gfx.set_base(altpal:sub(col * 48 + 1, (col + 1) * 48), dst)
+        elseif pal and #pal >= band * 48 then
+            gfx.set_base(pal:sub((band - 1) * 48 + 1, band * 48), dst)
         end
-    else
-        local pal = palette or pilot.palette
-        if pal and #pal >= 144 then gfx.set_base(pal:sub(1, 144), slot * 48) end
     end
 end
 
