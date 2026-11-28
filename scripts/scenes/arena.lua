@@ -77,7 +77,7 @@ function M:enter(args)
     -- multiplier of the computer's level, or 100 between two players
     local p1, p2 = args.players[1], args.players[2]
     local level = (p1.ai == nil) ~= (p2.ai == nil) and (p1.ai or p2.ai) or nil
-    local mult = Score.multiplier(level)
+    local mult = args.score_multiplier or Score.multiplier(level)
     self.scores = {
         Score.new(1, p1.ai == nil and not p1.controller, mult, p1.score),
         Score.new(2, p2.ai == nil and not p2.controller, mult, p2.score),
@@ -451,16 +451,21 @@ function M:scene_tick()
     end
 end
 
-function M:finish_match()
-    self.done = true
-    local cb = self.args.on_done
-    local health = {}
+--- How the fight left the HARs: { health = %, hp, hp_max, stats }.
+function M:result_info()
+    local health, hp, hp_max = {}, {}, {}
     for i = 1, 2 do
         local h = self.hars[i].h
         health[i] = math.max(0, h.health * 100 // math.max(1, h.health_max))
+        hp[i], hp_max[i] = math.max(0, h.health), h.health_max
     end
-    if cb then cb(self.winner, { self.scores[1].total, self.scores[2].total },
-                  { health = health, photos = self.photos, stats = self:fight_stats() })
+    return { health = health, hp = hp, hp_max = hp_max, photos = self.photos, stats = self:fight_stats() }
+end
+
+function M:finish_match()
+    self.done = true
+    local cb = self.args.on_done
+    if cb then cb(self.winner, { self.scores[1].total, self.scores[2].total }, self:result_info())
     else scenes.switch(require("scenes.menu")) end
 end
 
@@ -580,7 +585,7 @@ end
 
 function M:update(dt)
     if input.pressed("escape", "pad_back") then
-        if self.args.on_quit then self.args.on_quit() else scenes.switch(require("scenes.menu")) end
+        if self.args.on_quit then self.args.on_quit(self:result_info()) else scenes.switch(require("scenes.menu")) end
         return
     end
     for i = 1, 2 do self.ctrl[i]:poll() end

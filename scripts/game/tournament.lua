@@ -71,6 +71,8 @@ function M.fight(c, e)
     end
     scenes.switch(require("scenes.arena"), {
         tournament = true, arena = arena, rounds = 1,
+        -- [OG] 0x30cba: points x 50 / 100 / 150 / 200 by the difficulty
+        score_multiplier = 50 * ((c.pilot.difficulty or 0) + 1),
         players = {
             { har = c.pilot.har, pilot = c.pilot, photo = p1.photo, load_colors = p1.load_colors, score = 0 },
             { har = e.pilot.har, pilot = e.pilot, photo = p2.photo, load_colors = p2.load_colors,
@@ -78,21 +80,24 @@ function M.fight(c, e)
         },
         on_done = done,
         -- Esc forfeits: a loss, and Plug calls you a chicken
-        on_quit = function()
-            local res = M.result(c, e, false, { forfeit = true, health = { 0, 100 } }, 0)
+        on_quit = function(info)
+            info = info or {}
+            info.forfeit = true
+            local res = M.result(c, e, false, info, 0)
             M.report(c, res)
         end,
     })
 end
 
---- What a fight did to the career (OpenOMF's arena_end): returns the
---- report { won, winnings, bonuses, repair, profit, plug, sold, champion,
---- stats }. `info`: { health = { p1 %, p2 % }, stats, forfeit }.
+--- What a fight did to the career (MASTER.DAT 0x63bc8, OpenOMF's
+--- arena_end for the ranks): returns the report { won, winnings, bonuses,
+--- repair, profit, plug, sold, champion, stats }. `info`: { health = { p1 %,
+--- p2 % }, hp = { p1, p2 }, hp_max = { p1, p2 }, stats, forfeit }.
 function M.result(c, e, won, info, score, rnd)
     rnd = rnd or function(n) return math.random(0, n - 1) end
     local p, ep = c.pilot, e.pilot
-    local health = (info.health or { 0, 0 })
-    local r = { won = won, winnings = 0, repair = 0, stats = info.stats }
+    local health = info.health or { 0, 0 }
+    local r = { won = won, winnings = 0, stats = info.stats }
     if won then
         -- a ranked opponent swaps ranks with you; secret ones don't count
         if (ep.rank or 0) > 0 then
@@ -101,21 +106,24 @@ function M.result(c, e, won, info, score, rnd)
                 if o.pilot.rank == p.rank then o.pilot.rank = o.pilot.rank + 1; break end
             end
         end
-        r.repair = economy.repair_cost(p, true, health[1])
         r.winnings = economy.winnings(p, ep, p.trn_winnings_mult or 1)
     else
         local last = (p.enemies_ex_unranked or 0) + 1
         if p.rank <= (p.enemies_ex_unranked or 0) and (ep.rank or 0) > 0 then
             p.rank = math.min(last, p.rank + 1)
             for _, o in ipairs(c.enemies) do
-                if o.pilot.rank == p.rank then o.pilot.rank = o.pilot.rank - 1; break end
+                if o.pilot.rank == p.rank and o ~= e then o.pilot.rank = o.pilot.rank - 1; break end
             end
         end
-        r.repair = economy.repair_cost(p, false)
     end
     if won then p.wins = (p.wins or 0) + 1; ep.losses = (ep.losses or 0) + 1
     else p.losses = (p.losses or 0) + 1; ep.wins = (ep.wins or 0) + 1 end
 
+    -- the repair bill is the HP your HAR lost, won or lost
+    local hp, hp_max = info.hp or {}, info.hp_max or {}
+    local max1 = hp_max[1] or 100
+    local hp1 = hp[1] or (max1 * (health[1] or 0) // 100)
+    r.repair = economy.repair_cost(p, max1, hp1)
     r.bonuses = (score or 0) // 1000
     r.profit = r.bonuses + r.winnings - r.repair
     local warned = p.money < 0
@@ -125,16 +133,20 @@ function M.result(c, e, won, info, score, rnd)
     if info.forfeit then
         r.plug = P.FORFEIT
     elseif won then
-        local hp = health[1] or 0
-        if hp >= 70 then r.plug = P.WIN_BIG + rnd(3)
-        elseif hp >= 30 then r.plug = P.WIN_OK + rnd(3)
+        local pct = health[1] or 0
+        if pct >= 70 then r.plug = P.WIN_BIG + rnd(3)
+        elseif pct >= 30 then r.plug = P.WIN_OK + rnd(3)
         else r.plug = P.WIN + rnd(3) end
-    elseif p.money < 0 then
-        -- in debt: Plug sells an upgrade; with nothing left to sell, a
-        -- warning, and the second time you're out
+    else
+        r.plug = P.LOSE + rnd(5)
+    end
+    -- in debt after any fight: Plug sells an upgrade (and writes off the
+    -- rest); with none left a warning, and the second time you're out
+    if p.money < 0 then
         r.sold = economy.sell_highest(p)
         if r.sold then
             r.plug = P.SOLD_UPGRADE
+            if p.money < 0 then p.money = 0 end
         elseif warned then
             r.plug = P.KICK_OUT
             p.money = 0
@@ -142,8 +154,6 @@ function M.result(c, e, won, info, score, rnd)
         else
             r.plug = P.WARNING
         end
-    else
-        r.plug = P.LOSE + rnd(5)
     end
     r.champion = won and p.rank == 1 and (ep.rank or 0) > 0
     career.save(c)
