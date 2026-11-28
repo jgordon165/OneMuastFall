@@ -298,5 +298,50 @@ do
     check(n.color == 153 and n.x == 15 and n.text == "Hi", "mechlab: centred when no CENTER")
 end
 
+do
+    -- a tournament result: ranks swap, money and Plug's verdict
+    package.loaded["game.career"] = nil
+    local C = require("game.career")
+    C.save = function() return true end
+    package.loaded["game.tournament"] = nil
+    local T = require("game.tournament")
+    local function pilot(rank, extra)
+        local p = { rank = rank, har = 0, money = 1000, wins = 0, losses = 0, arm_power = 0, leg_power = 0,
+                    arm_speed = 0, leg_speed = 0, armor = 0, stun_resistance = 0 }
+        for k, v in pairs(extra or {}) do p[k] = v end
+        return p
+    end
+    local function career()
+        local c = { pilot = pilot(3, { enemies_ex_unranked = 3, trn_rank_money = 10, trn_winnings_mult = 1 }),
+                    enemies = { { pilot = pilot(1) }, { pilot = pilot(2) }, { pilot = pilot(4) }, { pilot = pilot(0) } } }
+        return c
+    end
+    local zero = function() return 0 end
+    local c = career()
+    local r = T.result(c, c.enemies[2], true, { health = { 80, 0 } }, 5000, zero)
+    check(c.pilot.rank == 2 and c.enemies[2].pilot.rank == 3 and c.enemies[1].pilot.rank == 1, "tournament: a win swaps ranks")
+    check(c.pilot.wins == 1 and c.enemies[2].pilot.losses == 1, "tournament: wins and losses")
+    check(r.bonuses == 5 and r.profit == r.bonuses + r.winnings - r.repair and r.plug == T.PLUG.WIN_BIG, "tournament: the report")
+    check(c.pilot.money == 1000 + r.profit, "tournament: profit paid")
+    c = career()
+    T.result(c, c.enemies[4], true, { health = { 50, 0 } }, 0, zero)
+    check(c.pilot.rank == 3, "tournament: a secret pilot doesn't move your rank")
+    c = career()
+    r = T.result(c, c.enemies[2], false, { health = { 0, 50 } }, 0, zero)
+    check(c.pilot.rank == 4 and c.enemies[3].pilot.rank == 3 and r.plug == T.PLUG.LOSE, "tournament: a loss drops you one")
+    c = career()
+    c.pilot.money, c.pilot.armor = -500, 2
+    r = T.result(c, c.enemies[2], false, { health = { 0, 50 } }, 0, zero)
+    check(r.plug == T.PLUG.SOLD_UPGRADE and r.sold == "LEVEL 3 ARMOR PLATE" and c.pilot.armor == 1, "tournament: Plug sells an upgrade")
+    c = career()
+    c.pilot.money = -500
+    r = T.result(c, c.enemies[2], false, { health = { 0, 50 } }, 0, zero)
+    check(r.plug == T.PLUG.KICK_OUT and c.pilot.rank == 0 and c.pilot.money == 0, "tournament: kicked out the second time")
+    c = career()
+    c.pilot.rank = 2
+    r = T.result(c, c.enemies[1], true, { health = { 50, 0 } }, 0, zero)
+    check(r.champion and c.pilot.rank == 1 and c.enemies[1].pilot.rank == 2, "tournament: champion")
+end
+
 if fails > 0 then error(fails .. " Lua test(s) failed") end
 print("all Lua tests passed")

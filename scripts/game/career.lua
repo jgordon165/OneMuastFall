@@ -157,6 +157,43 @@ function M.next_opponent(c)
     end
 end
 
+--- Loads a pilot's HAR colours into player slot `slot` (0: 0..47, 1:
+--- 48..95): their three ALTPALS bands, or `palette` (48 colours, from the
+--- save or the TRN) while no colours are chosen (16).
+function M.load_colors(altpal, slot, pilot, palette)
+    if altpal and (pilot.color1 or 16) < 16 then
+        for band, col in ipairs({ pilot.color1, pilot.color2 or pilot.color1, pilot.color3 or pilot.color1 }) do
+            local src = col * 16
+            gfx.set_base(altpal:sub(src * 3 + 1, (src + 16) * 3), slot * 48 + (band - 1) * 16)
+        end
+    else
+        local pal = palette or pilot.palette
+        if pal and #pal >= 144 then gfx.set_base(pal:sub(1, 144), slot * 48) end
+    end
+end
+
+local pics = {}
+local function pic(name)
+    if not name or name == "" then return nil end
+    name = name:upper()
+    if pics[name] == nil then pics[name] = omf.pic(name) or false end
+    return pics[name] or nil
+end
+
+--- The player's photo (a sprite) and whether she's female.
+function M.player_photo(c)
+    local entry = (pic("PLAYERS.PIC") or {})[c.pilot.photo or (c.photo and c.photo.index) or 0]
+    local sprite = (c.photo and c.photo.img) and c.photo or (entry and entry.sprite)
+    return sprite, entry and entry.sex == 1 or false
+end
+
+--- An opponent's photo from the tournament's PIC, and whether she's female.
+function M.enemy_photo(c, e)
+    local trn = c.trn
+    local entry = trn and (pic(trn.pic_file) or {})[e.pilot.photo or 0]
+    return entry and entry.sprite, entry and entry.sex == 1 or false
+end
+
 --- Money as the game shows it: "$ 1,500K".
 function M.money(n) return "$ " .. economy.format(n) .. "K" end
 
