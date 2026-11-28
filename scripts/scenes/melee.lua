@@ -11,10 +11,9 @@
 -- VS. SHADOW" in two player games). Then the fight. Esc on the HAR page
 -- goes back to the pilots, on the pilot page to the main menu.
 --
--- In a one player game the computer takes a random other pilot and HAR.
--- The score carries from fight to fight while you keep winning; a loss
--- (or leaving the pilot page) ends the run, and a score that makes the
--- list goes to the SCOREBOARD for your name.
+-- A one player game then runs the original's ladder (game/campaign.lua);
+-- a two player game goes to the VS screen, where player 1 picks the arena,
+-- and after the fight back to the HAR page.
 -- The level, arena, rounds and speed come from GAMEPLAY (scenes/gameplay.lua).
 
 local Stage    = require("core.stage")
@@ -24,6 +23,7 @@ local res      = require("game.res")
 local pilots   = require("game.pilots")
 local control  = require("game.control")
 local gameplay = require("scenes.gameplay")
+local campaign = require("game.campaign")
 
 local M = {}
 
@@ -40,8 +40,8 @@ local BAR = { border = 0xA2, tl = 0xA7, mid = 0xA5, br = 0xA3 }  -- PROGRESSBAR_
 -- wins of each side in this session's two player games
 M.wins = { 0, 0 }
 
--- the one player run: { score, pilot, har } (nil between runs)
-M.run = nil
+-- the two player games' last arena
+M.arena = 0
 
 -- ---- images ------------------------------------------------------------------
 
@@ -120,8 +120,6 @@ local function index(c) return c.row * 5 + c.col end
 function M:enter(args)
     args = args or {}
     self.vs_ai = args.vs_ai and true or false
-    -- a new one player game from the menu starts a new run
-    if self.vs_ai and not args.back then M.run = { score = 0 } end
     self.bk = res.bk("MELEE.BK")
     self.stage = Stage.new(self.bk)
     self.stage.no_music = true
@@ -265,41 +263,36 @@ function M:check_done()
 end
 
 function M:fight()
-    local vs_ai = self.vs_ai
-    local a, b = self.pilot_id[1], self.pilot_id[2]
-    local har_a, har_b = index(self.cursor[1]), index(self.cursor[2])
-    if vs_ai then
-        -- an opponent: any other pilot, any HAR
-        repeat b = math.random(0, 9) until b ~= a
-        har_b = math.random(0, 9)
+    local a, har_a = self.pilot_id[1], index(self.cursor[1])
+    if self.vs_ai then
+        -- the one player game: the ladder starts with player 2's pilot
+        campaign.start(a, har_a, self.pilot_id[2])
+        return
     end
-    local s = gameplay.settings()
-    local picks = { pilot = { a, self.pilot_id[2] }, har = { har_a, index(self.cursor[2]) } }
-    local run = vs_ai and M.run or nil
-    if run then run.pilot, run.har = a, har_a end
-    scenes.switch(require("scenes.arena"), {
-        arena = s.arena, rounds = s.rounds, speed = s.speed,
-        players = {
-            { har = har_a, pilot = pilots[a + 1], score = run and run.score or nil },
-            { har = har_b, pilot = pilots[b + 1], ai = vs_ai and s.level or nil },
-        },
-        on_done = function(winner, totals)
-            if not vs_ai and winner then M.wins[winner + 1] = M.wins[winner + 1] + 1 end
-            if run then
-                run.score = totals and totals[1] or run.score
-                if winner ~= 0 then M.end_run(); return end   -- lost: the run is over
-            end
-            scenes.switch(require("scenes.melee"), { vs_ai = vs_ai, back = picks })
+    local b, har_b = self.pilot_id[2], index(self.cursor[2])
+    local picks = { pilot = { a, b }, har = { har_a, har_b } }
+    local function back() scenes.switch(require("scenes.melee"), { vs_ai = false, back = picks }) end
+    scenes.switch(require("scenes.vs"), {
+        two_player = true,
+        p1 = { pilot = a, har = har_a }, p2 = { pilot = b, har = har_b },
+        arena = M.arena,
+        on_back = back,
+        on_go = function(arena)
+            M.arena = arena
+            local s = gameplay.settings()
+            scenes.switch(require("scenes.arena"), {
+                arena = arena, rounds = s.rounds, speed = s.speed,
+                players = {
+                    { har = har_a, pilot = pilots[a + 1] },
+                    { har = har_b, pilot = pilots[b + 1] },
+                },
+                on_done = function(winner)
+                    if winner then M.wins[winner + 1] = M.wins[winner + 1] + 1 end
+                    back()
+                end,
+                on_quit = back,
+            })
         end,
-    })
-end
-
---- The one player run is over: to the SCOREBOARD with its score.
-function M.end_run()
-    local run = M.run
-    M.run = nil
-    scenes.switch(require("scenes.scoreboard"), {
-        pending = run and run.score > 0 and { score = run.score, har = run.har or 0, pilot = run.pilot or 0 } or nil,
     })
 end
 
@@ -309,8 +302,6 @@ function M:update(dt)
         if self.page == HAR_PAGE then
             self:restore_cursors(self.pilot_id[1], self.pilot_id[2])
             self:enter_pilot_page()
-        elseif self.vs_ai and M.run and M.run.score > 0 then
-            M.end_run()
         else
             scenes.switch(require("scenes.menu"))
         end

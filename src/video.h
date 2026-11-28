@@ -61,6 +61,8 @@ public:
     void tintRange(int ref, int start, int end, int step);
     void darken(int step);                                    // 0..255, whole palette
     std::array<uint8_t, 768>& work() { return work_; }
+    // the framebuffer as drawn so far (W x H indices)
+    const std::vector<uint8_t>& frame() const { return fb_; }
     const std::array<uint8_t, 768>& base() const { return base_; }
 
     // ---- upscaling (ADVANCED SETTINGS) ----

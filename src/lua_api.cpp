@@ -588,6 +588,36 @@ int gfx_tint(lua_State* L) {
 int gfx_darken(lua_State* L) { E->video.darken(int(luaL_checkinteger(L, 1))); return 0; }
 // gfx.mark(on): pixels drawn while on are sprite pixels for the upscaler
 int gfx_mark(lua_State* L) { E->video.setMarking(lua_toboolean(L, 1)); return 0; }
+// gfx.capture(x, y, w, h [, lo, hi]): a copy of part of the frame drawn so
+// far. With lo..hi, each pixel becomes the grey of that palette range
+// matching its brightness in the current palette (the newsroom's photos).
+int gfx_capture(lua_State* L) {
+    const int x0 = int(luaL_checkinteger(L, 1)), y0 = int(luaL_checkinteger(L, 2));
+    const int w = std::max(1, int(luaL_checkinteger(L, 3))), h = std::max(1, int(luaL_checkinteger(L, 4)));
+    const bool gray = !lua_isnoneornil(L, 5);
+    const int lo = int(luaL_optinteger(L, 5, 0)), hi = int(luaL_optinteger(L, 6, 255));
+    const auto& fb = E->video.frame();
+    const auto& pal = E->video.work();
+    omf::Image img;
+    img.w = w;
+    img.h = h;
+    img.px.assign(size_t(w) * h, 0);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const int sx = x0 + x, sy = y0 + y;
+            if (sx < 0 || sy < 0 || sx >= Video::W || sy >= Video::H) continue;
+            uint8_t c = fb[size_t(sy) * Video::W + sx];
+            if (gray) {
+                const uint8_t* rgb = &pal[size_t(c) * 3];
+                const int lum = (rgb[0] * 77 + rgb[1] * 150 + rgb[2] * 29) >> 8;
+                c = uint8_t(lo + lum * (hi - lo) / 255);
+                if (c == 0) c = uint8_t(lo);   // 0 is transparent when drawn
+            }
+            img.px[size_t(y) * w + x] = c;
+        }
+    pushImage(L, std::move(img));
+    return 1;
+}
 // gfx.upscale(factor, smoothing, soft, sharpen): factor 1..4, smoothing 0
 // off / 1 sprites / 2 everything, soft = linear filtering to the window,
 // sharpen 0 off .. 3 strong
@@ -741,7 +771,7 @@ void registerLuaApi(lua_State* L, Engine& e) {
         {"line", gfx_line}, {"draw", gfx_draw}, {"draw_color", gfx_draw_color}, {"remap_rect", gfx_remap_rect}, {"text", gfx_text},
         {"text_width", gfx_text_width}, {"has_fonts", gfx_has_fonts}, {"clip", gfx_clip}, {"unclip", gfx_unclip},
         {"set_base", gfx_set_base}, {"base_color", gfx_base_color}, {"reset_palette", gfx_reset_palette},
-        {"mix", gfx_mix}, {"tint", gfx_tint}, {"darken", gfx_darken}, {"mark", gfx_mark}, {"upscale", gfx_upscale}, {"color", gfx_color},
+        {"mix", gfx_mix}, {"tint", gfx_tint}, {"darken", gfx_darken}, {"mark", gfx_mark}, {"capture", gfx_capture}, {"upscale", gfx_upscale}, {"color", gfx_color},
         {"screenshot", gfx_screenshot}, {"fullscreen", gfx_fullscreen}, {nullptr, nullptr}};
     static const luaL_Reg audiol[] = {{"sound", audio_sound}, {"stop", audio_stop}, {"stop_all", audio_stop_all},
                                       {"music", audio_music}, {"stop_music", audio_stop_music},

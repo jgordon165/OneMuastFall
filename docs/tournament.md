@@ -150,10 +150,12 @@ Money is shown in thousands: the North American Open's description says
 The VS screen and the newsroom are needed by the one-player game too
 (see the progression research), so they come first.
 
-1. **Shared screens:** the VS screen (VS.BK: portraits, quotes, the arena
-   choice in two-player games) and the newsroom (NEWSROOM.BK: stories by
-   health, the continue prompt). The one-player ladder (random unbeaten
-   opponents, Kreissack, the endings) comes with them.
+1. **Shared screens** (done): the VS screen (VS.BK: portraits, quotes, the
+   arena choice in two-player games) and the newsroom (NEWSROOM.BK:
+   stories by health, photos, the continue prompt), with the one-player
+   ladder (`game/ladder.lua`, `game/campaign.lua`: random unbeaten
+   opponents, dealt HARs, AI skill growing with each win, Kreissack, the
+   endings).
 2. **Saves:** decode and write CHR, with a round-trip test against a save
    made by the original. Saves go in the preferences folder.
 3. **Mechlab:** MECHLAB.BK with the HAR on the platform and the

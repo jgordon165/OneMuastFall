@@ -1,7 +1,10 @@
 -- The pilots of one/two player matches: power, agility and endurance (the
 -- stats the HAR formulas use) and their three HAR colours, indices into
--- ALTPALS.DAT's first palette (16 colours each). Values from OpenOMF's
--- resources/pilots.c, which marks the colours as eyeballed.
+-- ALTPALS.DAT's first palette (16 colours each). The stats and colours are
+-- the original's (MASTER.DAT tables at 0x821dc.. and 0x821b8, which store
+-- the colours in the opposite order); OpenOMF's resources/pilots.c has the
+-- same values. The 11th, Major Kreissack, is only met at the end of a one
+-- player game.
 
 local M = {
     { name = "CRYSTAL",   power = 5,  agility = 16, endurance = 9,  colors = { 5, 11, 8 },  female = true },
@@ -14,7 +17,10 @@ local M = {
     { name = "ANGEL",     power = 7,  agility = 10, endurance = 13, colors = { 0, 15, 7 },  female = true },
     { name = "COSSETTE",  power = 14, agility = 8,  endurance = 8,  colors = { 0, 8, 2 },   female = true },
     { name = "RAVEN",     power = 14, agility = 4,  endurance = 12, colors = { 9, 10, 4 } },
+    { name = "MAJOR KREISSACK", power = 16, agility = 15, endurance = 16, colors = { 5, 1, 15 } },
 }
+
+M.KREISSACK = 10   -- his pilot id (0-based), and his HAR, Nova
 
 --- Writes a player's HAR colours into the base palette: player p's HAR uses
 --- indices p*48 .. p*48+47, three bands of 16 (OpenOMF

@@ -39,6 +39,7 @@ local LAYER_BOTTOM, LAYER_MIDDLE, LAYER_TOP = 0, 1, 2
 function M:enter(args)
     -- the scene table is reused fight after fight: clear the last match's end
     self.done, self.fight_at = false, nil
+    self.photos, self.photo_req = nil, nil
     self.args = args
     self.arena_id = args.arena or 0
     local bk = res.bk("ARENA" .. self.arena_id .. ".BK")
@@ -65,7 +66,7 @@ function M:enter(args)
         local o = H.new(self, af, i - 1, pl.pilot, START_POS[i], START_DIR[i])
         self.hars[i] = o
         if pl.controller then self.ctrl[i] = pl.controller
-        elseif pl.ai then self.ctrl[i] = AI.new(self, i - 1, pl.ai)
+        elseif pl.ai then self.ctrl[i] = AI.new(self, i - 1, pl.ai, pl.skill)
         else self.ctrl[i] = control.keyboard(i) end
     end
     self.hars[1].enemy, self.hars[2].enemy = self.hars[2], self.hars[1]
@@ -294,6 +295,7 @@ end
 function M:defeat(loser)
     local winner = 1 - loser
     local w = self.hars[winner + 1]
+    self.photo_req = "blow"   -- the newsroom's photo of the final blow
     local args = self.args
     local one_player = args.players[1].ai == nil and args.players[2].ai ~= nil
     if one_player then self.win_state = (loser == 1) and "win" or "lose"
@@ -413,6 +415,7 @@ function M:scene_tick()
         if (self.win_state == "win" or self.win_state == "lose") and (defeated_at_rest(h1) or defeated_at_rest(h2)) then
             self:announce(self.win_state == "win" and 9 or 8, nil, function() self.win_state = "done" end)
             self.win_state = "shown"
+            self.photo_req = "pose"
         elseif self.win_state == "shown" then
             if self.state_ticks > 50 then self.state_ticks = 50 end
         end
@@ -439,7 +442,13 @@ end
 function M:finish_match()
     self.done = true
     local cb = self.args.on_done
-    if cb then cb(self.winner, { self.scores[1].total, self.scores[2].total })
+    local health = {}
+    for i = 1, 2 do
+        local h = self.hars[i].h
+        health[i] = math.max(0, h.health * 100 // math.max(1, h.health_max))
+    end
+    if cb then cb(self.winner, { self.scores[1].total, self.scores[2].total },
+                  { health = health, photos = self.photos })
     else scenes.switch(require("scenes.menu")) end
 end
 
@@ -541,8 +550,8 @@ end
 -- ---- scene interface --------------------------------------------------------------------
 
 function M:update(dt)
-    if input.pressed("escape") then
-        scenes.switch(require("scenes.menu"))
+    if input.pressed("escape", "pad_back") then
+        if self.args.on_quit then self.args.on_quit() else scenes.switch(require("scenes.menu")) end
         return
     end
     for i = 1, 2 do self.ctrl[i]:poll() end
@@ -614,6 +623,26 @@ function M:draw_hud()
     end
 end
 
+-- The newsroom's photos (140 x 100, in the newsroom's greys 0xD0..0xDF):
+-- the final blow, framing both HARs, and the winner's victory pose.
+M.PHOTO_W, M.PHOTO_H = 140, 100
+
+function M:take_photo(kind)
+    self.photo_req = nil
+    local a, b = self.hars[1], self.hars[2]
+    local cx, cy
+    if kind == "blow" then
+        cx, cy = (a.x + b.x) // 2, (a.y + b.y) // 2
+    else
+        local w = self.hars[(self.winner or 0) + 1]
+        cx, cy = w.x, w.y
+    end
+    local x = math.max(0, math.min(320 - M.PHOTO_W, math.floor(cx) - M.PHOTO_W // 2))
+    local y = math.max(0, math.min(200 - M.PHOTO_H, math.floor(cy) - M.PHOTO_H + 15))
+    self.photos = self.photos or {}
+    self.photos[kind] = gfx.capture(x, y, M.PHOTO_W, M.PHOTO_H, 0xD0, 0xDF)
+end
+
 function M:draw()
     gfx.reset_palette()
     for _, o in ipairs(self.objects) do P.palette(o) end
@@ -637,6 +666,7 @@ function M:draw()
     P.draw(front, glow)
     for _, o in ipairs(self.objects) do if o.layer == LAYER_MIDDLE then P.draw(o, glow) end end
     for _, o in ipairs(self.objects) do if o.layer == LAYER_TOP and not o.is_announcement then P.draw(o, glow) end end
+    if self.photo_req then self:take_photo(self.photo_req) end
     self:draw_hud()
     for _, o in ipairs(self.objects) do if o.is_announcement then P.draw(o, glow) end end
 end

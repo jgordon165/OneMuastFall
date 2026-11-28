@@ -12,10 +12,22 @@ AI.__index = AI
 
 local S, CAT = H.STATE, H.CAT
 
---- difficulty 1..5
-function AI.new(arena, player, difficulty)
-    return setmetatable({ arena = arena, player = player, difficulty = difficulty or 3,
-                          queue = {}, cooldown = 30, block = 0 }, AI)
+--- difficulty 1..5. skill (optional): the original's { offense, defense }
+--- for this opponent (game/ladder.lua): offense sets how often it attacks,
+--- defense how often it blocks. Without it they follow the level.
+function AI.new(arena, player, difficulty, skill)
+    local d = difficulty or 3
+    local self = setmetatable({ arena = arena, player = player, difficulty = d,
+                                queue = {}, cooldown = 30, block = 0 }, AI)
+    if skill then
+        -- ~1 (PUNCHING BAG) .. ~110 (CHAMPION, late in the ladder)
+        self.block_pct = math.max(10, math.min(85, 20 + skill.defense * 40 // 70))
+        self.attack_span = math.max(6, math.min(30, 30 - skill.offense * 20 // 106))
+    else
+        self.block_pct = (d + 1) * 10
+        self.attack_span = 30 - d * 4
+    end
+    return self
 end
 
 function AI:poll() end
@@ -68,7 +80,6 @@ function AI:take()
     local fwd = foe.x > me.x and "6" or "4"
     local back = fwd == "6" and "4" or "6"
     local dist = math.abs(foe.x - me.x)
-    local d = self.difficulty
 
     -- block what's coming
     if self.block > 0 then
@@ -77,7 +88,7 @@ function AI:take()
         if m and m.category == CAT.LOW then return (back == "4" and "1" or "3"), false, false end
         return back, false, false
     end
-    if foe.h.executing_move and dist < 110 and me.h.state ~= S.JUMPING and self:random(10) < d + 1 then
+    if foe.h.executing_move and dist < 110 and me.h.state ~= S.JUMPING and self:random(100) < self.block_pct then
         self.block = 6 + self:random(8)
         return back, false, false
     end
@@ -97,7 +108,7 @@ function AI:take()
         if #moves > 0 then
             local m = moves[self:random(#moves) + 1]
             self.queue = inputs_for(m.move_string, me.dir)
-            self.cooldown = 4 + self:random(30 - d * 4)
+            self.cooldown = 4 + self:random(self.attack_span)
             local s = table.remove(self.queue, 1)
             return s[1], s[2] or false, s[3] or false
         end

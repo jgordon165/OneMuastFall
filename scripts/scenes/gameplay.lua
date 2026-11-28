@@ -1,6 +1,7 @@
--- GAMEPLAY: the fight options the pilot-select screen (scenes/melee.lua)
--- hands to the arena: the computer's level, the arena, the rounds and the
--- game speed. Reached from the main menu.
+-- GAMEPLAY: the fight options of the one and two player games: the
+-- computer's level, the rounds and the game speed. (The arena isn't one:
+-- the one player game moves through them, and in a two player game
+-- player 1 picks it on the VS screen.) Reached from the main menu.
 --
 -- Up/Down pick a line, Left/Right change it, Esc or BACK returns.
 
@@ -11,19 +12,16 @@ local ui     = require("ui.menu")
 
 local M = {}
 
-M.ARENAS = { [-1] = "RANDOM", [0] = "STADIUM", "DANGER ROOM", "POWER PLANT", "FIRE PIT", "DESERT" }
 M.ROUNDS = { 1, 3, 5 }
 M.DIFFICULTY = { "PUNCHING BAG", "ROOKIE", "VETERAN", "WORLD CLASS", "CHAMPION" }
 
 -- kept for the session; arena -1 picks one at random for every fight
-M.choice = { arena = -1, rounds = 2, difficulty = 3, speed = 5 }
+M.choice = { rounds = 2, difficulty = 3, speed = 5 }
 
---- What the arena needs from these settings: arena, rounds, speed, level.
+--- What the arena needs from these settings: rounds, speed, level.
 function M.settings()
     local c = M.choice
-    local arena = c.arena
-    if arena < 0 then arena = math.random(0, 4) end
-    return { arena = arena, rounds = M.ROUNDS[c.rounds], speed = c.speed, level = c.difficulty }
+    return { rounds = M.ROUNDS[c.rounds], speed = c.speed, level = c.difficulty }
 end
 
 function M:enter()
@@ -40,7 +38,6 @@ function M:lines()
     local r = M.ROUNDS[c.rounds]
     return {
         { key = "difficulty", label = "LEVEL     " .. M.DIFFICULTY[c.difficulty] },
-        { key = "arena", label = "ARENA     " .. M.ARENAS[c.arena] },
         { key = "rounds", label = "ROUNDS    " .. (r == 1 and "ONE ROUND" or ("BEST " .. (r // 2 + 1) .. " OF " .. r)) },
         { key = "speed", label = "SPEED     " .. string.rep("#", c.speed) .. string.rep(".", 10 - c.speed) },
         { key = "back", label = "DONE" },
@@ -51,8 +48,7 @@ local function cycle(v, d, lo, hi) return (v - lo + d) % (hi - lo + 1) + lo end
 
 function M:change(key, d)
     local c = M.choice
-    if key == "arena" then c.arena = cycle(c.arena, d, -1, 4)
-    elseif key == "rounds" then c.rounds = cycle(c.rounds, d, 1, #M.ROUNDS)
+    if key == "rounds" then c.rounds = cycle(c.rounds, d, 1, #M.ROUNDS)
     elseif key == "difficulty" then c.difficulty = cycle(c.difficulty, d, 1, #M.DIFFICULTY)
     elseif key == "speed" then c.speed = math.max(0, math.min(10, c.speed + d)) end
 end

@@ -5,6 +5,8 @@
 --
 -- Left/Right turn the pages; Esc, Enter, punch or kick leave.
 --
+-- args.on_done: called when leaving (else args.back, else the menu).
+--
 -- After a one player game whose score makes the list (args.pending =
 -- { score, har, pilot }), the row opens for a name: type it (letters,
 -- digits, space, Backspace), or on a pad pick each letter with Up/Down,
@@ -44,6 +46,7 @@ end
 function M:enter(args)
     args = args or {}
     self.back = args.back
+    self.on_done = args.on_done   -- where to go after (a one player game's continue)
     self.bk = res.bk("MAIN.BK")
     self.stage = Stage.new(self.bk, {
         startup = function(id) if id == 10 or id == 11 then return true, true end end,
@@ -71,6 +74,7 @@ end
 function M:leave() self.stage = nil end
 
 function M:close()
+    if self.on_done then self.on_done() return end
     scenes.switch(self.back or require("scenes.menu"))
 end
 

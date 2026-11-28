@@ -136,8 +136,22 @@ end
 
 -- ---- ticking -----------------------------------------------------------------
 
+-- opts.random_spawns: animations with a probability above 1 start now and
+-- then on their own (1 in `probability` a tick, one at a time), as the
+-- cutscenes' birds and sparks do.
+function Stage:random_spawns()
+    for id, a in pairs(self.bk.anims) do
+        if (a.probability or 0) > 1 and self:random(a.probability) == 1 and not self:find(id) then
+            local playing = false
+            for _, o in ipairs(self.pending) do if o.anim.id == id then playing = true end end
+            if not playing then self:add(a, a.start_x, a.start_y) end
+        end
+    end
+end
+
 function Stage:step()
     self.tick = self.tick + 1
+    if self.opts.random_spawns then self:random_spawns() end
     for _, o in ipairs(self.objects) do P.tick_advance(o) end
     for _, o in ipairs(self.objects) do P.tick_apply(o) end
     local keep = {}
