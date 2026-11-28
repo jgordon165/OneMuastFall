@@ -25,7 +25,7 @@ This page collects what we know so far and where each fact comes from:
 | `MECHLAB.BK` | the mechlab: background, HARs on the platform, dashboards | decoded (BK) |
 | `NEWSROOM.BK` | the news after a fight, and a challenger's challenge | decoded (BK) |
 | `PLAYERS.PIC` | the photos a new pilot can pick | decoded |
-| `*.CHR` | a pilot's save: the pilot block + the state of every opponent | written by the game; layout below, not decoded yet |
+| `*.CHR` | a pilot's save: the pilot block + the state of every opponent | written by the game; decoded and written (`formats/chr.h`, `game/career.lua`) |
 
 ### TRN [OG, after OpenOMF's layout]
 
@@ -66,6 +66,16 @@ offset, and all four files pass (`tests/test_formats.cpp`).
   plus unknowns, XOR key (count × 68) & 0xFF.
 - The enemies' other fields (AI, quotes, photos) come from the TRN named
   in the pilot block.
+- Then the HAR's palette (48 colours, 6-bit), a u32, and the pilot's
+  photo as a sprite (width and height stored minus one).
+
+OneMuastFall reads and writes this byte for byte: the decoder keeps every
+block's raw bytes and the writer only overwrites the fields it knows, so
+the unknown bytes (and the garbage after string terminators, and the top
+two bits of the palette bytes) survive a load and save. The TRN pilot
+writer is checked the same way: every pilot in the four tournaments
+encodes back to its original 428 bytes. Saves are `NAME.CHR` in the
+preferences folder. No save made by the original has been tested yet.
 
 ## The four tournaments [OG]
 
@@ -156,8 +166,12 @@ The VS screen and the newsroom are needed by the one-player game too
    ladder (`game/ladder.lua`, `game/campaign.lua`: random unbeaten
    opponents, dealt HARs, AI skill growing with each win, Kreissack, the
    endings).
-2. **Saves:** decode and write CHR, with a round-trip test against a save
-   made by the original. Saves go in the preferences folder.
+2. **Saves** (done): CHR decode and write (`formats/chr.h`,
+   `omf.chr_decode` / `omf.chr_encode`), a new pilot and entering a
+   tournament (`game/career.lua`: ranks, rank money, opponents with no HAR
+   buy one and spend the rest on upgrades), and the price tables and
+   winnings (`game/economy.lua`). `--smoke` enters each tournament, saves,
+   loads and checks the bytes round-trip.
 3. **Mechlab:** MECHLAB.BK with the HAR on the platform and the
    dashboards. NEW (name, photo, colours, difficulty), LOAD, DELETE, NEW
    TOURNAMENT, QUIT. Controller-friendly, with an on-screen keyboard for

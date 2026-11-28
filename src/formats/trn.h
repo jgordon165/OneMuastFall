@@ -51,12 +51,23 @@ struct Pilot {
     uint16_t isPlayer = 0, photoId = 0;
     // after the block: a quote per language
     std::array<std::string, 10> quotes;
+    // the decoded block as read: writePilot puts the fields back into it,
+    // so the bytes nobody understands yet survive a round trip
+    Bytes raw;
 };
 
 constexpr size_t kPilotBlock = 428;
 
 // The XOR-encoded block (key 428 & 0xFF, +1 per byte), then the quotes.
 bool readPilot(Reader& r, Pilot& p);
+// The fields of a decoded 428-byte block, and back (into p.raw's copy).
+bool parsePilotBlock(const Bytes& block, Pilot& p);
+Bytes writePilotBlock(const Pilot& p);
+// The 43 bytes a save keeps of each opponent: name .. colours.
+void parsePlayerPart(const uint8_t* at, Pilot& p);
+void writePlayerPart(uint8_t* at, const Pilot& p);
+// The running XOR every pilot block and save block uses.
+void xorBlock(Bytes& b, uint8_t key);
 
 struct TrnLocale {
     Sprite logo;
