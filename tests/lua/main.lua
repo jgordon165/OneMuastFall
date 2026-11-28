@@ -350,5 +350,56 @@ do
     check(r.champion and c.pilot.rank == 1 and c.enemies[1].pilot.rank == 2, "tournament: champion")
 end
 
+do
+    -- secret challengers, enhancements, retiring
+    package.loaded["game.career"] = nil
+    local C = require("game.career")
+    C.save = function() return true end
+    package.loaded["game.tournament"] = nil
+    local T = require("game.tournament")
+    local function req(t)
+        local q = { rank = 0, max_rank = 0, vitality = 0, accuracy = 0, avg_damage = 0, difficulty = 0, har = 0,
+                    enemy = 0, scrap = false, destroy = false }
+        for k, v in pairs(t or {}) do q[k] = v end
+        return q
+    end
+    local function pl(rank, t)
+        local p = { rank = rank, har = 0, money = 500, wins = 0, losses = 0, requires = req(),
+                    enhancements = { [0] = 0 } }
+        for k, v in pairs(t or {}) do p[k] = v end
+        return { pilot = p }
+    end
+    local c = { pilot = { rank = 3, har = 0, money = 500, difficulty = 1, wins = 0, losses = 0,
+                          enhancements = { [0] = 0 }, enemies_inc_unranked = 6, enemies_ex_unranked = 4 },
+                enemies = { pl(1), pl(2), pl(4),
+                            pl(0, { name = "Christian", secret = true, requires = req({ enemy = 2, destroy = true }),
+                                    enhancements = { [0] = 1 } }),
+                            pl(0, { name = "Jazzy", secret = true, requires = req({ rank = 2, vitality = 50, scrap = true }) }) } }
+    local info = { health = { 80, 0 }, stats = { { ratio = 50, average = 10 } }, finish = "scrap" }
+    check(T.find_challenger(c, c.enemies[2], info) == nil, "challenger: none without the finish")
+    info.finish = "destruction"
+    c.pilot.rank = 2
+    local ch = T.find_challenger(c, c.enemies[2], info)
+    check(ch == c.enemies[4], "challenger: the requirements met")
+    -- after beating a secret pilot only one that requires him may follow
+    c.enemies[2].pilot.secret = true
+    check(T.find_challenger(c, c.enemies[2], info) == c.enemies[4], "challenger: chained to the one beaten")
+    c.enemies[3].pilot.secret = true
+    check(T.find_challenger(c, c.enemies[3], info) == nil, "challenger: no chain from another secret")
+    c.enemies[3].pilot.secret = nil
+    -- destroying Christian hands over his enhancement, and he's gone
+    local r = T.result(c, c.enemies[4], true, { health = { 60, 0 }, finish = "destruction" }, 0, function() return 0 end)
+    check(c.pilot.enhancements[0] == 1 and r.plug == T.PLUG.ENHANCEMENT, "enhancement handed over")
+    check(c.enemies[4].pilot.rank == 7, "a beaten secret pilot is retired")
+    -- the cutscene's colours: 16 shades stretched to 32
+    package.loaded["scenes.trn_cutscene"] = nil
+    local cut = require("scenes.trn_cutscene")
+    local band = {}
+    for i = 0, 15 do band[#band + 1] = string.char(i * 16, 0, 255 - i * 16) end
+    local rgb = table.concat(band):rep(3)
+    local wide = cut.expand(rgb)
+    check(#wide == 96 * 3 and wide:byte(1) == 0 and wide:byte(31 * 3 + 1) == 240, "cutscene: colours stretched")
+end
+
 if fails > 0 then error(fails .. " Lua test(s) failed") end
 print("all Lua tests passed")

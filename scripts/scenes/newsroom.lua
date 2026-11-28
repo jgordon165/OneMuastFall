@@ -29,6 +29,7 @@ local M = {}
 
 local NEWS_TEXT = 0xCF
 local NEWS_BASE, NEWCHAMPION, PRONOUN, HAR_NAME, ARENA_NAME = 87, 79, 81, 31, 56
+local CHALLENGER1, CHALLENGER2, ACCEPT = 77, 78, 76
 
 local function clean(id) return (res.text(id):gsub("%s+$", "")) end
 
@@ -86,9 +87,14 @@ end
 
 function M:leave() self.stage = nil end
 
-function M:screens() return self.args.champion and 3 or 2 end
+function M:screens() return (self.args.champion and not self.args.challenger) and 3 or 2 end
 
 function M:current_text()
+    if self.args.challenger then
+        -- "~2, an unranked competitor, has issued a public challenge to ~1"
+        local f = { p1 = self.args.p1, p2 = self.args.p2, arena = self.args.arena }
+        return M.fill(clean(self.screen == 0 and CHALLENGER1 or CHALLENGER2), f)
+    end
     if self.args.champion and self.screen >= 2 then return M.fill(clean(NEWCHAMPION), self.subs) end
     return M.fill(clean(NEWS_BASE + self.story_id + math.min(self.screen, 1)), self.subs)
 end
@@ -102,15 +108,17 @@ function M:update(dt)
         local c = self.dialog:update()
         if c then
             self.dialog = nil
-            a.on_continue(c == "YES")
+            if a.challenger then a.on_challenge(c == "YES") else a.on_continue(c == "YES") end
             return
         end
     elseif input.pressed(table.unpack(TURN)) then
         self.screen = self.screen + 1
         if self.screen >= self:screens() then
             self.screen = self:screens() - 1
-            if a.won or a.tournament then a.on_next(); return end
-            self.dialog = dialog.new(clean(213), { "YES", "NO" })   -- Do you wish to continue?
+            if a.challenger then
+                self.dialog = dialog.new(clean(ACCEPT), { "YES", "NO" })   -- fight this challenger?
+            elseif a.won or a.tournament then a.on_next(); return
+            else self.dialog = dialog.new(clean(213), { "YES", "NO" }) end   -- Do you wish to continue?
         end
     end
     self.stage:update(dt)
@@ -122,7 +130,11 @@ function M:draw()
     -- the photo: the winner's pose, then the final blow
     local photos = self.args.photos or {}
     local photo = self.screen == 0 and (photos.pose or photos.blow) or (photos.blow or photos.pose)
-    if photo then gfx.draw(photo, 165, 15) end
+    if self.args.challenger then
+        -- UNRANKED CHALLENGER (animation 4, sprite 0) where the photo goes
+        local o = self.bk.anims[4] and self.bk.anims[4].sprites[1]
+        if o then gfx.draw(o.img, o.x, o.y) end
+    elseif photo then gfx.draw(photo, 165, 15) end
     if self.args.champion and self.screen >= 2 then
         local o = self.bk.anims[4] and self.bk.anims[4].sprites[2]   -- NEW CHAMPION
         if o then gfx.draw(o.img, o.x, o.y) end

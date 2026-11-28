@@ -198,8 +198,18 @@ The VS screen and the newsroom are needed by the one-player game too
    three colours, TRADE ROBOT among the HARs you can afford), each with the
    original's confirm question; and the money traced in MASTER.DAT: value,
    sell price, winnings, repair cost and the debt rules (table above).
-6. **Challengers:** the newsroom challenge, enhancements, champion
-   cutscenes and HAR endings, moving between tournaments.
+6. **Challengers and champions** (done): after a win, a secret pilot whose
+   requirements you met (rank, best rank, vitality, accuracy, average
+   damage, difficulty, HAR, scrap / destruction finish, beating a given
+   pilot; after a secret pilot only one chained to him) issues a public
+   challenge in the newsroom after Plug's report ("Do you want to fight
+   this challenger?"). Destroying a secret pilot one enhancement ahead of
+   you hands it over (the enhanced special-move strings), and a secret
+   pilot beaten (or one who fights only once) is retired. Beating the
+   champion: the newsroom's NEW CHAMPION, then the tournament's BK
+   cutscene (`scenes/trn_cutscene.lua`: your HAR's colours stretched to
+   3 × 32 shades, END.PSM, the TRN's ending pages for your HAR), then
+   Plug. NEW TOURNAMENT moves on to the next one.
 7. **The rest:** SIM, and the AI using each pilot's attitude, preferences
    and learning.
 

@@ -160,16 +160,29 @@ end
 --- Loads a pilot's HAR colours into player slot `slot` (0: 0..47, 1:
 --- 48..95): their three ALTPALS bands, or `palette` (48 colours, from the
 --- save or the TRN) while no colours are chosen (16).
-function M.load_colors(altpal, slot, pilot, palette)
+--- A pilot's HAR colours as 48 RGB triples (144 bytes): each band from
+--- ALTPALS, or from `palette` (the save's or the TRN's) while that band's
+--- colour isn't chosen (16).
+function M.color_bytes(altpal, pilot, palette)
     local pal = palette or pilot.palette
+    local out = {}
     for band, col in ipairs({ pilot.color1 or 16, pilot.color2 or 16, pilot.color3 or 16 }) do
-        local dst = slot * 48 + (band - 1) * 16
         if altpal and col < 16 then
-            gfx.set_base(altpal:sub(col * 48 + 1, (col + 1) * 48), dst)
+            out[band] = altpal:sub(col * 48 + 1, (col + 1) * 48)
         elseif pal and #pal >= band * 48 then
-            gfx.set_base(pal:sub((band - 1) * 48 + 1, band * 48), dst)
+            out[band] = pal:sub((band - 1) * 48 + 1, band * 48)
+        else
+            return nil
         end
     end
+    return table.concat(out)
+end
+
+--- Loads a pilot's HAR colours into player slot `slot` (0: 0..47, 1:
+--- 48..95).
+function M.load_colors(altpal, slot, pilot, palette)
+    local rgb = M.color_bytes(altpal, pilot, palette)
+    if rgb then gfx.set_base(rgb, slot * 48) end
 end
 
 local pics = {}

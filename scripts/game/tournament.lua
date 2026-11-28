@@ -11,6 +11,13 @@
 --   Plug's financial report; the mechlab.
 --
 -- Esc on the VS screen goes back to the mechlab; Esc in the fight forfeits.
+--
+-- After a win a secret pilot whose requirements you met may issue a public
+-- challenge (M.find_challenger): after Plug's report the newsroom tells of
+-- it and asks; yes goes straight to the VS screen. Destroying a secret
+-- pilot one enhancement ahead of you hands it over (enhanced special
+-- moves). Beating the champion plays the tournament's cutscene and your
+-- HAR's ending (scenes/trn_cutscene.lua) before Plug's report.
 
 local scenes  = require("core.scenes")
 local career  = require("game.career")
@@ -49,6 +56,11 @@ end
 function M.start(c)
     local e = career.next_opponent(c)
     if not e then return false end
+    M.vs(c, e)
+    return true
+end
+
+function M.vs(c, e)
     local p1, p2 = M.sides(c, e)
     scenes.switch(require("scenes.vs"), {
         tournament = true,
@@ -57,7 +69,6 @@ function M.start(c)
         on_go = function() M.fight(c, e) end,
         on_back = mechlab,
     })
-    return true
 end
 
 function M.fight(c, e)
@@ -140,6 +151,15 @@ function M.result(c, e, won, info, score, rnd)
     else
         r.plug = P.LOSE + rnd(5)
     end
+    -- destroying a secret pilot one enhancement ahead hands it over
+    local har = p.har or 0
+    local mine = p.enhancements and p.enhancements[har] or 0
+    local theirs = ep.enhancements and ep.enhancements[har] or 0
+    if won and (ep.rank or 0) == 0 and info.finish == "destruction" and theirs == mine + 1 then
+        p.enhancements = p.enhancements or {}
+        p.enhancements[har] = theirs
+        r.plug = P.ENHANCEMENT
+    end
     -- in debt after any fight: Plug sells an upgrade (and writes off the
     -- rest); with none left a warning, and the second time you're out
     if p.money < 0 then
@@ -156,8 +176,64 @@ function M.result(c, e, won, info, score, rnd)
         end
     end
     r.champion = won and p.rank == 1 and (ep.rank or 0) > 0
+    -- a secret pilot you beat (or one who fights only once) is gone for
+    -- the rest of the tournament (OpenOMF: ranked past everyone)
+    if (ep.rank or 0) == 0 and (ep.only_fight_once or (ep.secret and won)) then
+        ep.rank = (p.enemies_inc_unranked or #c.enemies) + 1
+    end
+    if won and not r.champion then r.challenger = M.find_challenger(c, e, info) end
     career.save(c)
     return r
+end
+
+-- which requirements a challenger meets, as bits: the stronger match wins
+local function req_score(c, beaten, q, health, st, finish)
+    local p = c.pilot
+    local bits = 0
+    local function bit(n, ok) if ok then bits = bits | (1 << n) end end
+    bit(0, q.max_rank > 0 and q.max_rank >= p.rank)
+    bit(1, q.vitality > 0 and q.vitality <= health)
+    bit(2, q.accuracy > 0 and q.accuracy <= (st.ratio or 0))
+    bit(3, q.avg_damage > 0 and q.avg_damage <= (st.average or 0))
+    bit(4, q.difficulty > 0 and q.difficulty <= (p.difficulty or 0))
+    bit(5, q.har > 0 and q.har == p.har)
+    bit(6, q.scrap and (finish == "scrap" or finish == "destruction"))
+    bit(7, q.destroy and finish == "destruction")
+    bit(8, q.enemy > 0 and c.enemies[q.enemy] == beaten)
+    return bits
+end
+
+--- A secret pilot whose requirements this win met (OpenOMF's newsroom):
+--- rank, best rank, vitality %, accuracy %, average damage, difficulty,
+--- HAR, a scrap or destruction finish, having beaten a given pilot. After
+--- beating a secret pilot only one that requires beating him may follow.
+function M.find_challenger(c, beaten, info)
+    local p = c.pilot
+    local health = (info.health or {})[1] or 0
+    local st = (info.stats or {})[1] or {}
+    local finish = info.finish
+    local best, best_score = nil, -1
+    for _, e in ipairs(c.enemies) do
+        local q = e.pilot.requires
+        if e ~= beaten and (e.pilot.rank or 0) == 0 and q then
+            local ok = (q.rank == 0 or q.rank == p.rank)
+                and (q.max_rank == 0 or q.max_rank >= p.rank)
+                and (q.vitality == 0 or q.vitality <= health)
+                and (q.accuracy == 0 or q.accuracy <= (st.ratio or 0))
+                and (q.avg_damage == 0 or q.avg_damage <= (st.average or 0))
+                and (q.enemy == 0 or c.enemies[q.enemy] == beaten)
+                and (q.difficulty == 0 or q.difficulty <= (p.difficulty or 0))
+                and (q.har == 0 or q.har == p.har)
+                and (not q.scrap or finish == "scrap" or finish == "destruction")
+                and (not q.destroy or finish == "destruction")
+            local chain = not beaten.pilot.secret or (q.enemy > 0 and c.enemies[q.enemy] == beaten)
+            if ok and chain then
+                local sc = req_score(c, beaten, q, health, st, finish)
+                if sc > best_score then best, best_score = e, sc end
+            end
+        end
+    end
+    return best
 end
 
 --- Kicked out (or forfeited the tournament): no rank, no tournament.
@@ -177,7 +253,28 @@ function M.after(c, e, r, arena, info)
         p1 = p1, p2 = p2, arena = arena,
         photos = info.photos,
         champion = r.champion,
-        on_next = function() M.report(c, r) end,
+        on_next = function()
+            if r.champion then
+                scenes.switch(require("scenes.trn_cutscene"), {
+                    career = c, on_done = function() M.report(c, r) end })
+            else
+                M.report(c, r)
+            end
+        end,
+    })
+end
+
+--- The newsroom's challenge: two pages, then "Do you want to fight this
+--- challenger?" Yes: the VS screen against him.
+function M.challenge(c, e)
+    local p1, p2 = M.sides(c, e)
+    scenes.switch(require("scenes.newsroom"), {
+        tournament = true, won = true, health = 100,
+        p1 = p1, p2 = p2, challenger = true,
+        on_next = mechlab,
+        on_challenge = function(yes)
+            if yes then M.vs(c, e) else mechlab() end
+        end,
     })
 end
 
@@ -189,8 +286,8 @@ function M.report(c, r)
         tournament = true,
         p1 = p1,
         report = r,
-        on_go = mechlab,
-        on_back = mechlab,
+        on_go = function() if r.challenger then M.challenge(c, r.challenger) else mechlab() end end,
+        on_back = function() if r.challenger then M.challenge(c, r.challenger) else mechlab() end end,
     })
 end
 
