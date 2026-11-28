@@ -201,5 +201,60 @@ do
     check(#short.texts == 0, "score: three in a row isn't a run")
 end
 
+do
+    -- the one player ladder (MASTER.DAT's rules)
+    package.loaded["game.pilots"] = nil
+    local Ladder = require("game.ladder")
+    math.randomseed(2097)
+    for _ = 1, 20 do
+        local me = math.random(0, 9)
+        local l = Ladder.new(me, 4)
+        local seen, hars = {}, {}
+        for i = 0, 9 do hars[l.hars[i]] = true end
+        local all = true
+        for h = 0, 9 do all = all and hars[h] == true end
+        check(all and l.hars[10] == 10, "ladder: every HAR dealt once, Nova for Kreissack")
+        local first = l:next()
+        check(first.pilot == (me == 4 and first.pilot or 4), "ladder: player 2's pilot first")
+        local fights, last_arena, skill = 1, first.arena, -1
+        local cur = first
+        while cur do
+            check(cur.pilot ~= me and not seen[cur.pilot], "ladder: never yourself, never twice")
+            seen[cur.pilot] = true
+            check(cur.har == l.hars[cur.pilot], "ladder: the pilot's dealt HAR")
+            local _, sk = l:opponent(5)
+            check(sk.offense >= 1 and sk.defense >= 1, "ladder: skill")
+            if cur.pilot == 10 then
+                check(fights == 10 and cur.arena == 0 and cur.har == 10, "ladder: Kreissack last, Nova, stadium")
+                check(l:beaten() == 10, "ladder: beaten count against Kreissack")
+            elseif fights > 1 then
+                check(cur.arena == (last_arena + 1) % 5, "ladder: the next arena")
+            end
+            last_arena = cur.arena
+            l:beat(cur.pilot)
+            cur = l:next()
+            fights = fights + 1
+        end
+        check(fights == 11 and l:status() == nil, "ladder: 9 pilots and Kreissack, then the end")
+    end
+    -- the skill grows with each pilot beaten, at a fixed pilot and level
+    local l = Ladder.new(0, 1)
+    l:next()
+    local _, a = l:opponent(4)
+    for i = 2, 9 do l.remaining[i] = false end
+    local _, b = l:opponent(4)
+    check(b.offense > a.offense and b.defense > a.defense, "ladder: opponents sharpen as you win")
+    local p0 = l:opponent(1)
+    check(p0.power == math.max(0, 13 - 5), "ladder: PUNCHING BAG weakens the pilot")
+
+    -- the newsroom's stories: by result and the winner's health
+    package.loaded["game.res"] = { text = function() return "" end }
+    package.loaded["scenes.newsroom"] = nil
+    local news = require("scenes.newsroom")
+    check(news.story(true, 100, 0) == 0 and news.story(true, 60, 2) == 10, "news: wins")
+    check(news.story(true, 20, 0) == 12 and news.story(true, 19, 0) == 18, "news: 20% is the line")
+    check(news.story(false, 80, 1) == 26 and news.story(false, 0, 2) == 46, "news: losses")
+end
+
 if fails > 0 then error(fails .. " Lua test(s) failed") end
 print("all Lua tests passed")

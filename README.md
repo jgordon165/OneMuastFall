@@ -36,8 +36,8 @@ links the official download. Original files are git-ignored as a safety net.
   pilots, requirements and quotes.
 - **Tournament mode** is being worked out: what the original does and the
   plan are in [docs/tournament.md](docs/tournament.md).
-- Not yet: the vs screen, arena hazards, tournament play, the other
-  menus, networking (the list is at the end of docs/fighting.md).
+- Not yet: arena hazards, tournament play, the other menus, networking
+  (the list is at the end of docs/fighting.md).
 
 ## Build
 
@@ -79,17 +79,26 @@ ONE PLAYER GAME or TWO PLAYER GAME opens the original's selection screen
 (MELEE.BK): each player moves a blinking box over the ten pilot faces
 (red player 1, blue player 2) and picks with punch or kick; punch + kick
 together takes a pick back. Then the HAR page, the picked HAR animating in
-the pilot's colours, and the fight. In a one player game the computer
-takes a random other pilot and HAR. Esc goes back a page. GAMEPLAY in the
-main menu sets the computer's level, the arena (or random), the rounds and
-the game speed. Esc leaves a fight; after it you're back on the HAR page.
+the pilot's colours. Esc goes back a page. GAMEPLAY in the main menu sets
+the computer's level, the rounds and the game speed.
+
+The **one player game** follows the original's ladder (worked out from
+MASTER.DAT): the VS screen with the two pilots' insults, the fight, then
+the newsroom's story of it with a photo of the final blow. You meet the
+other nine pilots in random order, each in a HAR dealt for the whole game
+(every HAR once), through the arenas in turn, each opponent a little
+sharper than the last; then Major Kreissack in Nova, in the Stadium (from
+VETERAN up), and the ending. Lose and you're asked whether to continue
+(against the same pilot, with a fresh score). In a **two player game**
+player 1 picks the arena on the VS screen, and after the fight you're back
+on the HAR page.
 
 The announcer calls out consecutive hits, combos, PERFECT ROUND, VITALITY
 and the scrap / destruction bonuses as in the original, and their points
 slide into your score under your name (docs/fighting.md). In a one player
-game the score carries from fight to fight; when the run ends (a lost
-fight, or Esc on the pilot page) a top-20 score goes to the SCOREBOARD for
-your name: type it, or pick letters with Up/Down on a pad. SCOREBOARD in
+game the score carries from fight to fight; when the game ends (or you
+continue after a loss) a top-20 score goes to the SCOREBOARD for your
+name: type it, or pick letters with Up/Down on a pad. SCOREBOARD in
 the main menu shows the board (Left/Right: one page per ROUNDS setting);
 it's saved as SCORES.DAT in your preferences folder.
 

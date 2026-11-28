@@ -106,8 +106,7 @@ SCORES.DAT keeps a page per ROUNDS setting.
 
 ## Not done yet
 
-* the vs screen, the newsroom and the one player opponent ladder,
-  tournament mode, scrap/destruction finishing moves' full flow
+* tournament mode, scrap/destruction finishing moves' full flow
 * arena hazards (the stadium's lights, the power plant's walls, the
   desert's planes...) and wall damage
 * HAR shadows, screen shake, the stadium's positional lighting,
