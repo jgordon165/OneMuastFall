@@ -286,5 +286,17 @@ do
     check(C.filename("Ace Pilot!") == "ACE_PILOT_.CHR", "career: save name")
 end
 
+do
+    -- a tournament's description: the layout tags, then the text
+    package.loaded["game.res"] = { text = function() return "" end, bk = function() end }
+    package.loaded["scenes.mechlab"] = nil
+    local lab = require("scenes.mechlab")
+    local d = lab.parse_description("{WIDTH 240}\n{CENTER 202}{VMOVE 53}{SIZE 6}The WAR invitational.\n\nFEE: 5,000k\n{CENTER 160}")
+    check(d.width == 240 and d.center == 202 and d.vmove == 53 and d.color == -1, "mechlab: description tags")
+    check(d.text == "The WAR invitational.\n\nFEE: 5,000k" and d.x == 82, "mechlab: description text")
+    local n = lab.parse_description("{WIDTH 290}\n{VMOVE 63}{SIZE 6}{COLOR 153}Hi")
+    check(n.color == 153 and n.x == 15 and n.text == "Hi", "mechlab: centred when no CENTER")
+end
+
 if fails > 0 then error(fails .. " Lua test(s) failed") end
 print("all Lua tests passed")

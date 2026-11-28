@@ -27,7 +27,7 @@ function M:enter()
     self.menu = ui.new({
         { label = "ONE PLAYER GAME", action = function() scenes.switch(require("scenes.melee"), { vs_ai = true }) end },
         { label = "TWO PLAYER GAME", action = function() scenes.switch(require("scenes.melee"), { vs_ai = false }) end },
-        { label = "TOURNAMENT PLAY", action = not_yet },
+        { label = "TOURNAMENT PLAY", action = function() scenes.switch(require("scenes.mechlab")) end },
         { label = "NETWORK PLAY",    action = not_yet },
         { label = "CONFIGURATION",   action = function() scenes.switch(require("scenes.configuration")) end },
         { label = "GAMEPLAY",        action = function() scenes.switch(require("scenes.gameplay")) end },
