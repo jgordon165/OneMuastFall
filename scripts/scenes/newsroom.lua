@@ -11,7 +11,10 @@
 -- Punch, kick, Enter or Esc turn the page. After a win: args.on_next().
 -- After a loss: "Do you wish to continue?", args.on_continue(true/false).
 --
+-- In a tournament a loss goes on too (to Plug's report).
+--
 -- args: { won, health (the winner's %), p1 = { pilot, har }, p2 = {...},
+--         (or tournament = true, sides { name, female, har, load_colors }),
 --         arena, photos = { pose, blow }, champion, on_next, on_continue }
 
 local Stage  = require("core.stage")
@@ -36,16 +39,21 @@ function M.story(won, health, roll)
     return (won and 0 or 24) + band * 6 + (roll or math.random(0, 2)) * 2
 end
 
---- The story's text with its ~n filled in.
+--- The story's text with its ~n filled in. A side is { pilot, har } (one
+--- player: ENGLISH.DAT's names) or { name, female, har } (a tournament).
 function M.fill(s, f)
-    local function sex(p) return pilots[p + 1] and pilots[p + 1].female and 1 or 0 end
-    local function pron(base, p) return clean(PRONOUN + base + sex(p)) end
+    local function sex(side)
+        if side.female ~= nil then return side.female and 1 or 0 end
+        return pilots[side.pilot + 1] and pilots[side.pilot + 1].female and 1 or 0
+    end
+    local function pron(base, side) return clean(PRONOUN + base + sex(side)) end
+    local function name(side) return side.name or clean(20 + side.pilot) end
     local subs = {
-        ["1"] = clean(20 + f.p1.pilot), ["2"] = clean(20 + f.p2.pilot),
+        ["1"] = name(f.p1), ["2"] = name(f.p2),
         ["3"] = clean(HAR_NAME + f.p1.har), ["4"] = clean(HAR_NAME + f.p2.har),
         ["5"] = clean(ARENA_NAME + (f.arena or 0)),
-        ["6"] = pron(0, f.p1.pilot), ["7"] = pron(2, f.p1.pilot), ["8"] = pron(4, f.p1.pilot),
-        ["9"] = pron(0, f.p2.pilot), ["10"] = pron(2, f.p2.pilot), ["11"] = pron(4, f.p2.pilot),
+        ["6"] = pron(0, f.p1), ["7"] = pron(2, f.p1), ["8"] = pron(4, f.p1),
+        ["9"] = pron(0, f.p2), ["10"] = pron(2, f.p2), ["11"] = pron(4, f.p2),
     }
     s = s:gsub("~(%d%d?)", function(n) return subs[n] or ("~" .. n) end)
     -- a capital after each sentence (two spaces) and at the start
@@ -64,8 +72,10 @@ function M:enter(args)
     -- the pilots' colours, for anything of theirs on screen
     local alt = omf.altpals()
     alt = alt and alt[0]
-    pilots.load_colors(alt, 0, pilots[args.p1.pilot + 1])
-    pilots.load_colors(alt, 1, pilots[args.p2.pilot + 1])
+    for slot, side in ipairs({ args.p1, args.p2 }) do
+        if side.load_colors then side.load_colors(alt, slot - 1)
+        else pilots.load_colors(alt, slot - 1, pilots[side.pilot + 1]) end
+    end
     -- the story is told from the winner's side
     self.subs = args.won and { p1 = args.p1, p2 = args.p2, arena = args.arena }
         or { p1 = args.p2, p2 = args.p1, arena = args.arena }
@@ -99,7 +109,7 @@ function M:update(dt)
         self.screen = self.screen + 1
         if self.screen >= self:screens() then
             self.screen = self:screens() - 1
-            if a.won then a.on_next(); return end
+            if a.won or a.tournament then a.on_next(); return end
             self.dialog = dialog.new(clean(213), { "YES", "NO" })   -- Do you wish to continue?
         end
     end

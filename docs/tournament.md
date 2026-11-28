@@ -181,10 +181,19 @@ The VS screen and the newsroom are needed by the one-player game too
    can be typed or spelled with the d-pad (Up/Down letter, Right next, Left
    erase). The last pilot is loaded on entry and saved on the way out.
    ARENA, TRAINING, BUY, SELL and SIM are wired in the next steps.
-4. **The tournament fight loop:** next opponent → VS (quote) → arena with
-   tournament stats (HP × 1.5, power/armor damage, speed strings,
-   difficulty) → ranks and money → Plug's financial report → back to the
-   mechlab.
+4. **The tournament fight loop** (done, `game/tournament.lua`): ARENA →
+   the VS screen (both photos, the opponent's quote) → one round in a
+   random arena with tournament stats (`game/har.lua`: HP × 1.5, damage
+   × (limb power + 3) × 0.192 and ÷ (armor + 2.5) × 0.25, the speed
+   upgrades' move strings, stun resistance; the AI at ALUMINUM = VETERAN …
+   HEAVY METAL = ULTIMATE; the photos in the HUD) → ranks, wins, money,
+   Plug's verdict and the save → the newsroom (names and pronouns from the
+   photos) → Plug's financial report (VS.BK: winnings, bonuses, repairs,
+   profit, both sides' fight statistics) → the mechlab. Esc in the fight
+   forfeits. In debt Plug sells your priciest upgrade; with nothing to
+   sell you get a warning, then you're out. The winnings and repair
+   formulas are OpenOMF's for now (step 5 checks them against MASTER.DAT);
+   the scrapes on the HAR in Plug's hangar are still missing.
 5. **Economy:** TRAINING COURSES, BUY, SELL, upgrades, repair cost (traced
    in MASTER.DAT first), the going-broke rules.
 6. **Challengers:** the newsroom challenge, enhancements, champion

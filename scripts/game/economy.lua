@@ -137,6 +137,34 @@ function M.rank_money(p, ranked, assumed_initial_value)
     return (ranked + 10) * 0.5 + extra // 15
 end
 
+--- Plug's repair bill (OpenOMF's arena_end, which calls its own formula
+--- a placeholder; MASTER.DAT's is still to be traced): a win costs the
+--- damage taken as a share of 1% of the HAR's trade value, a loss all of it.
+function M.repair_cost(p, won, health_pct)
+    local v = M.trade_value(p) // 100
+    if won then return math.floor((1 - (health_pct or 100) / 100) * v) end
+    return v
+end
+
+M.SOLD_NAMES = { arm_power = "ARM POWER", arm_speed = "ARM SPEED", leg_power = "LEG POWER",
+                 leg_speed = "LEG SPEED", stun_resistance = "STUN RES.", armor = "ARMOR PLATE" }
+
+--- In debt after a loss, Plug sells the priciest upgrade for 85% of its
+--- level's price (OpenOMF's sell_highest_value_upgrade). Returns what he
+--- sold ("LEVEL 3 ARM POWER"), or nil.
+function M.sell_highest(p)
+    local best, key = 0, nil
+    for _, k in ipairs({ "arm_power", "arm_speed", "leg_power", "leg_speed", "stun_resistance", "armor" }) do
+        local price = M.UPGRADE_BASE[p.har] * (M.LEVEL_MULT[p[k] or 0] or 0) * M.UPGRADE[k].factor
+        if price > best then best, key = price, k end
+    end
+    if not key then return nil end
+    p.money = p.money + math.floor(best * 0.85)
+    local sold = string.format("LEVEL %d %s", p[key] + 1, M.SOLD_NAMES[key])
+    p[key] = p[key] - 1
+    return sold
+end
+
 --- 1,234
 function M.format(n)
     local s = tostring(math.floor(n))

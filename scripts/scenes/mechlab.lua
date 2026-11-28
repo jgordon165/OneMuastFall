@@ -12,7 +12,8 @@
 --   LOAD/DELETE browse the saves with Left/Right, the dashboard showing each
 --
 -- The last pilot played is loaded on entry and saved on the way out
--- (game/career.lua). args: { on_quit = fn(), on_arena = fn(career) }
+-- (game/career.lua). ARENA starts a fight (game/tournament.lua).
+-- args: { on_quit = fn(), on_arena = fn(career) }
 
 local Stage  = require("core.stage")
 local scenes = require("core.scenes")
@@ -124,21 +125,11 @@ end
 -- the HAR's colours (0..47): the pilot's three ALTPALS bands, or the
 -- palette in the save (a new pilot's: the photo's) while none is chosen
 function M:colors(c)
-    local p = c.pilot
-    if self.altpal and (p.color1 or 16) < 16 then
-        for band, col in ipairs({ p.color1, p.color2, p.color3 }) do
-            local src = col * 16
-            gfx.set_base(self.altpal:sub(src * 3 + 1, (src + 16) * 3), (band - 1) * 16)
-        end
-    elseif c.palette and #c.palette >= 144 then
-        gfx.set_base(c.palette:sub(1, 144), 0)
-    end
+    career.load_colors(self.altpal, 0, c.pilot, c.palette)
 end
 
 function M:photo(c)
-    if c.photo and c.photo.img then return c.photo end
-    local p = players_pic()[c.photo and c.photo.index or 0]
-    return p and p.sprite
+    return (career.player_photo(c))
 end
 
 function M:hint_text()
@@ -199,10 +190,9 @@ function M:quit()
 end
 
 function M:arena()
-    if self.args.on_arena then
-        career.save(self.c)
-        self.args.on_arena(self.c)
-    end
+    career.save(self.c)
+    if self.args.on_arena then self.args.on_arena(self.c)
+    else require("game.tournament").start(self.c) end
 end
 
 --- A SELECT / < / > menu (OpenOMF's lab_menu_select): Left and Right step,
