@@ -42,6 +42,7 @@ function M:enter(args)
     self.photos, self.photo_req = nil, nil
     self.args = args
     self.tournament = args.tournament or false
+    self.finish = nil
     self.stats = { hits = { 0, 0 }, attacks = { 0, 0 } }
     self.arena_id = args.arena or 0
     local bk = res.bk("ARENA" .. self.arena_id .. ".BK")
@@ -388,6 +389,7 @@ function M:score_tick()
         -- the finishing move
         if not self.finisher_called and (o.h.state == H.STATE.SCRAP or o.h.state == H.STATE.DESTRUCTION) then
             self.finisher_called = true
+            self.finish = o.h.state == H.STATE.SCRAP and "scrap" or "destruction"
             self.scores[i]:finisher(o.h.state == H.STATE.SCRAP and "scrap" or "destruction", self:callout_pos(i))
         end
         self.scores[i]:tick()
@@ -459,7 +461,8 @@ function M:result_info()
         health[i] = math.max(0, h.health * 100 // math.max(1, h.health_max))
         hp[i], hp_max[i] = math.max(0, h.health), h.health_max
     end
-    return { health = health, hp = hp, hp_max = hp_max, photos = self.photos, stats = self:fight_stats() }
+    return { health = health, hp = hp, hp_max = hp_max, photos = self.photos, stats = self:fight_stats(),
+             finish = self.finish }
 end
 
 function M:finish_match()
