@@ -172,10 +172,15 @@ The VS screen and the newsroom are needed by the one-player game too
    buy one and spend the rest on upgrades), and the price tables and
    winnings (`game/economy.lua`). `--smoke` enters each tournament, saves,
    loads and checks the bytes round-trip.
-3. **Mechlab:** MECHLAB.BK with the HAR on the platform and the
-   dashboards. NEW (name, photo, colours, difficulty), LOAD, DELETE, NEW
-   TOURNAMENT, QUIT. Controller-friendly, with an on-screen keyboard for
-   the name on the 360.
+3. **Mechlab** (done): `scenes/mechlab.lua` and the hand-of-doom menus
+   (`ui/labmenu.lua`): the room with the HAR turning on the platform in its
+   colours, the pilot's dashboard (photo, record, money, tournament, the
+   HAR's special moves, the training and upgrade gauges), and NEW (name,
+   photo, difficulty, tournament), LOAD, DELETE, NEW TOURNAMENT (with the
+   original's forfeit and "work as a mechanic" questions), QUIT. The name
+   can be typed or spelled with the d-pad (Up/Down letter, Right next, Left
+   erase). The last pilot is loaded on entry and saved on the way out.
+   ARENA, TRAINING, BUY, SELL and SIM are wired in the next steps.
 4. **The tournament fight loop:** next opponent → VS (quote) → arena with
    tournament stats (HP × 1.5, power/armor damage, speed strings,
    difficulty) → ranks and money → Plug's financial report → back to the

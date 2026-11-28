@@ -34,8 +34,9 @@ links the official download. Original files are git-ignored as a safety net.
 - **Asset explorer** (F12): browse and play every BK animation and scene,
   every HAR move, photo, sound, song and string, and each tournament's
   pilots, requirements and quotes.
-- **Tournament mode** is being built: pilot saves (the original's CHR
-  format) and the economy are in; what the original does and the plan are
+- **Tournament mode** is being built: TOURNAMENT PLAY opens the mechlab
+  (new pilots, loading and deleting them, entering a tournament), with
+  saves in the original's CHR format; what the original does and the plan are
   in [docs/tournament.md](docs/tournament.md).
 - Not yet: arena hazards, tournament play, the other menus, networking
   (the list is at the end of docs/fighting.md).
