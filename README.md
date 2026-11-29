@@ -108,7 +108,7 @@ it's saved as SCORES.DAT in your preferences folder.
 | move / crouch / jump | arrows (Home, PgUp, End, PgDn diagonals) | W A D X (Q E Z C diagonals) |
 | punch | Enter | Left Ctrl |
 | kick | Right Shift | Left Shift |
-| game pad | d-pad, A/X punch, B/Y kick | — |
+| game pad | the first: d-pad or left stick, A/X punch, B/Y kick | the second, the same |
 
 Back blocks, down-back blocks low. Special moves are the original's
 motions from the AF files (the asset explorer shows each move's input).

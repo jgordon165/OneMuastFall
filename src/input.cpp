@@ -15,6 +15,22 @@ void Input::beginFrame() {
 }
 
 #ifndef OMF_XENON_LAYOUT
+static const int STICK = 16000;
+
+Input::Pad* Input::findPad(SDL_JoystickID id) {
+    for (auto& p : pads_) if (p.id == id) return &p;
+    return nullptr;
+}
+
+void Input::press(const std::string& n, bool down) {
+    if (down && !down_[n]) {
+        pressed_[n] = true;
+        anyPressed_ = true;
+        last_ = n;
+    }
+    down_[n] = down;
+}
+
 static const char* padName(Uint8 b) {
     switch (b) {
         case SDL_CONTROLLER_BUTTON_A: return "pad_a";
@@ -51,19 +67,55 @@ void Input::handle(const SDL_Event& e) {
 #ifndef OMF_XENON_LAYOUT
         // (The Xbox 360's SDL has no game-controller module: its pads arrive
         // as keyboard keys, platform/xenon/sdl/SDL_xenon_video.c.)
-        case SDL_CONTROLLERDEVICEADDED:
-            if (SDL_GameController* p = SDL_GameControllerOpen(e.cdevice.which)) pads_.push_back(p);
+        case SDL_CONTROLLERDEVICEADDED: {
+            SDL_GameController* gc = SDL_GameControllerOpen(e.cdevice.which);
+            if (!gc) break;
+            SDL_JoystickID id = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(gc));
+            if (findPad(id)) { SDL_GameControllerClose(gc); break; }   // already open
+            auto taken = [&](int slot) {
+                for (auto& p : pads_) if (p.slot == slot) return true;
+                return false;
+            };
+            int want = SDL_GameControllerGetPlayerIndex(gc);
+            int slot = (want == 0 || want == 1) && !taken(want) ? want : !taken(0) ? 0 : !taken(1) ? 1 : 2;
+            pads_.push_back({gc, id, slot});
             break;
-        case SDL_CONTROLLERBUTTONDOWN:
-            if (const char* n = padName(e.cbutton.button)) {
-                pressed_[n] = down_[n] = true;
-                anyPressed_ = true;
-                last_ = n;
+        }
+        case SDL_CONTROLLERDEVICEREMOVED:
+            for (size_t i = 0; i < pads_.size(); ++i) {
+                if (pads_[i].id != e.cdevice.which) continue;
+                // let go of whatever it was holding
+                const std::string pre = padPrefix(pads_[i].slot);
+                for (auto& kv : down_) if (kv.first.rfind(pre, 0) == 0) kv.second = false;
+                SDL_GameControllerClose(pads_[i].gc);
+                pads_.erase(pads_.begin() + long(i));
+                break;
             }
             break;
-        case SDL_CONTROLLERBUTTONUP:
-            if (const char* n = padName(e.cbutton.button)) down_[n] = false;
+        case SDL_CONTROLLERBUTTONDOWN:
+        case SDL_CONTROLLERBUTTONUP: {
+            Pad* p = findPad(e.cbutton.which);
+            if (const char* n = padName(e.cbutton.button))
+                press(padPrefix(p ? p->slot : 0) + (n + 4), e.type == SDL_CONTROLLERBUTTONDOWN);   // n + 4: past "pad_"
             break;
+        }
+        case SDL_CONTROLLERAXISMOTION: {
+            Pad* p = findPad(e.caxis.which);
+            if (!p) break;
+            const int v = e.caxis.value;
+            const int dir = v > STICK ? 1 : v < -STICK ? -1 : 0;
+            const std::string pre = padPrefix(p->slot);
+            if (e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX && dir != p->sx) {
+                if (p->sx) press(pre + (p->sx < 0 ? "left" : "right"), false);
+                if (dir) press(pre + (dir < 0 ? "left" : "right"), true);
+                p->sx = dir;
+            } else if (e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY && dir != p->sy) {
+                if (p->sy) press(pre + (p->sy < 0 ? "up" : "down"), false);
+                if (dir) press(pre + (dir < 0 ? "up" : "down"), true);
+                p->sy = dir;
+            }
+            break;
+        }
 #endif
         default: break;
     }

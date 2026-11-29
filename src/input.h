@@ -21,9 +21,20 @@ public:
 
 private:
     static std::string keyName(SDL_Keycode k);
+    // A connected controller: which player it plays ("pad_" / "pad2_") and
+    // which way its left stick is pushed (-1, 0, 1 on each axis).
+    struct Pad {
+        SDL_GameController* gc = nullptr;
+        SDL_JoystickID id = -1;
+        int slot = 0;
+        int sx = 0, sy = 0;
+    };
+    std::string padPrefix(int slot) const { return slot == 1 ? "pad2_" : "pad_"; }
+    Pad* findPad(SDL_JoystickID id);
+    void press(const std::string& n, bool down);
     std::unordered_map<std::string, bool> down_;
     std::unordered_map<std::string, bool> pressed_;
     bool anyPressed_ = false;
     std::string last_;
-    std::vector<SDL_GameController*> pads_;
+    std::vector<Pad> pads_;
 };

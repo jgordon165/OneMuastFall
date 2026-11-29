@@ -7,8 +7,9 @@
 --
 -- Default keys, as OpenOMF's:
 --   player 1  arrows, Home/PgUp/End/PgDn diagonals, Enter punch, Right Shift kick
---             (and any game pad: d-pad / left stick, A punch, B kick)
+--             (and the first game pad: d-pad / left stick, A or X punch, B or Y kick)
 --   player 2  W A D X, Q E Z C diagonals, Left Ctrl punch, Left Shift kick
+--             (and the second game pad, the same buttons)
 
 local M = {}
 
@@ -20,9 +21,10 @@ M.KEYS = {
         punch = { "return", "pad_a", "pad_x" }, kick = { "right shift", "pad_b", "pad_y" },
     },
     {
-        up = { "w" }, down = { "x" }, left = { "a" }, right = { "d" },
+        up = { "w", "pad2_up" }, down = { "x", "pad2_down" }, left = { "a", "pad2_left" },
+        right = { "d", "pad2_right" },
         up_left = { "q" }, up_right = { "e" }, down_left = { "z" }, down_right = { "c" },
-        punch = { "left ctrl" }, kick = { "left shift" },
+        punch = { "left ctrl", "pad2_a", "pad2_x" }, kick = { "left shift", "pad2_b", "pad2_y" },
     },
 }
 
