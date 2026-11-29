@@ -7,11 +7,15 @@
 #include "icon_data.h"
 #include "upscale.h"
 
-bool Video::init(int scale, bool headless) {
+bool Video::init(int scale, bool headless, bool fullscreen) {
     headless_ = headless;
     if (headless) return true;
+    // --fullscreen: borderless at the desktop's resolution (as F11 / Alt+Enter)
+    fullscreen_ = fullscreen;
+    Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+    if (fullscreen) flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
     window_ = SDL_CreateWindow("One Must Fall 2097", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 320 * scale,
-                               240 * scale, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+                               240 * scale, flags);
     if (!window_) {
         std::fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError());
         return false;

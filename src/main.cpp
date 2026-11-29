@@ -3,7 +3,7 @@
 // from the player's own copy of the game; nothing from the original is
 // compiled in or shipped.
 //
-// Usage: onemustfall --data <OMF2097 folder> [--scale N] [--scripts <dir>]
+// Usage: onemustfall --data <OMF2097 folder> [--scale N] [--fullscreen] [--scripts <dir>]
 //                    [--skip-intro] [--explorer] [--smoke]
 //                    [--frames N] [--shot N file.bmp]... [--press N key]...
 //                    [--keydown N key] [--keyup N key]
@@ -74,6 +74,7 @@ int main(int argc, char** argv) {
     Engine eng;
     std::string scripts;
     int scale = 3;
+    bool fullscreen = false;
     long maxFrames = -1;
     bool explorer = false;
     bool smoke = false;
@@ -88,6 +89,7 @@ int main(int argc, char** argv) {
         if (a == "--data") eng.dataArg = next();
         else if (a == "--scripts") scripts = next();
         else if (a == "--scale") scale = std::max(1, std::atoi(next().c_str()));
+        else if (a == "--fullscreen") fullscreen = true;
         else if (a == "--frames") maxFrames = std::atol(next().c_str());
         else if (a == "--shot") {
             long f = std::atol(next().c_str());
@@ -106,7 +108,8 @@ int main(int argc, char** argv) {
         else if (a == "--help" || a == "-h") {
             std::printf(
                 "onemustfall --data <your One Must Fall 2097 folder> [--scale N]\n"
-                "            [--skip-intro] [--explorer]\n"
+                "            [--fullscreen] [--skip-intro] [--explorer]\n"
+                "  --fullscreen  start full screen (F11 / Alt+Enter switch)\n"
                 "  --skip-intro  straight to the main menu\n"
                 "  --explorer    open the asset explorer (also F12 in the game)\n");
             return 0;
@@ -145,7 +148,7 @@ int main(int argc, char** argv) {
         omfLog(std::string("SDL_Init: ") + SDL_GetError());
         return 1;
     }
-    if (!eng.video.init(scale, headless)) return 1;
+    if (!eng.video.init(scale, headless, fullscreen)) return 1;
     eng.audio.init();
 
     lua_State* L = luaL_newstate();

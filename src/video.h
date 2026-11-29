@@ -17,7 +17,7 @@ class Video {
 public:
     static constexpr int W = 320, H = 200;
 
-    bool init(int scale, bool headless);
+    bool init(int scale, bool headless, bool fullscreen = false);
     void shutdown();
 
     // ---- drawing (indices) ----
