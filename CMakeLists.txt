@@ -189,6 +189,14 @@ if(OMF_TESTS)
     target_include_directories(omf_upscale_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
     target_compile_options(omf_upscale_test PRIVATE ${OMF_WARN})
     add_test(NAME upscale COMMAND omf_upscale_test)
+    # two game controllers, two players (SDL's virtual controllers)
+    add_executable(omf_input_test tests/test_input.cpp src/input.cpp)
+    target_include_directories(omf_input_test PRIVATE src)
+    target_link_libraries(omf_input_test PRIVATE SDL2::SDL2-static)
+    if(TARGET SDL2::SDL2main)
+        target_link_libraries(omf_input_test PRIVATE SDL2::SDL2main)
+    endif()
+    add_test(NAME input COMMAND omf_input_test)
     # With OMF_DATA set to a game folder, the tests also decode every original
     # file (CI has none, so there they only run the synthetic cases).
 
