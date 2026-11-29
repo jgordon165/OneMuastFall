@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "icon_data.h"
 #include "upscale.h"
 
 bool Video::init(int scale, bool headless) {
@@ -15,6 +16,14 @@ bool Video::init(int scale, bool headless) {
         std::fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError());
         return false;
     }
+#ifndef OMF_XENON_LAYOUT
+    // the port's own icon (tools/make_icon.py) on the title bar and taskbar
+    if (SDL_Surface* icon = SDL_CreateRGBSurfaceWithFormatFrom(const_cast<unsigned char*>(kIconRGBA), kIconSize,
+                                                               kIconSize, 32, kIconSize * 4, SDL_PIXELFORMAT_RGBA32)) {
+        SDL_SetWindowIcon(window_, icon);
+        SDL_FreeSurface(icon);
+    }
+#endif
     renderer_ = SDL_CreateRenderer(window_, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!renderer_) renderer_ = SDL_CreateRenderer(window_, -1, 0);
     if (!renderer_) {
