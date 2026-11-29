@@ -67,6 +67,7 @@ build\Release\onemustfall.exe --data C:\Games\OMF2097
 | `--explorer` | open the asset explorer |
 | `--fight` | straight into a fight (`OMF_FIGHT=har1,har2,arena,ai1,ai2`, AI level 0 = human) |
 | `--scale N` | window size (default 3 × 320×240) |
+| `--fullscreen` | start full screen, at the desktop's resolution |
 | F12 | asset explorer, from anywhere |
 | F11 / Alt+Enter | full screen |
 
