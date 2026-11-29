@@ -2,6 +2,8 @@
 // controllers stand in for real ones. The first plays player 1 ("pad_*"),
 // the second player 2 ("pad2_*"); left sticks work as d-pads; an unplugged
 // controller lets go of its buttons and frees its player for the next one.
+// A plain main(): no SDL2main (on Windows SDL.h would rename it SDL_main).
+#define SDL_MAIN_HANDLED
 #include <SDL.h>
 
 #include <cstdio>
@@ -39,6 +41,7 @@ static int attach() {
 static SDL_Joystick* open(int device) { return SDL_JoystickOpen(device); }
 
 int main() {
+    SDL_SetMainReady();
     if (SDL_Init(SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) != 0) {
         std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;
