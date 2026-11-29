@@ -126,7 +126,9 @@ add_executable(onemustfall WIN32
     src/input.cpp
     src/lua_api.cpp)
 if(WIN32)
+    # the icon (res/onemustfall.ico, drawn by tools/make_icon.py) and version info
     target_sources(onemustfall PRIVATE res/onemustfall.rc)
+    set_source_files_properties(res/onemustfall.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/res/onemustfall.ico)
 endif()
 target_compile_options(onemustfall PRIVATE ${OMF_WARN})
 target_compile_definitions(onemustfall PRIVATE OMF_VERSION="${PROJECT_VERSION}")
@@ -171,6 +173,7 @@ add_dependencies(onemustfall_scripts onemustfall)
 
 if(NOT OMF_XENON)
     install(TARGETS onemustfall RUNTIME DESTINATION .)
+    install(FILES res/onemustfall.ico res/onemustfall.png DESTINATION .)   # for shortcuts and launchers
 endif()
 install(DIRECTORY scripts DESTINATION .)
 install(FILES README.md LICENSE DESTINATION .)

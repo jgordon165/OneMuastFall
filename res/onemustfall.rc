@@ -1,5 +1,10 @@
-// Windows resources: version info only (no art from the game).
+// Windows resources: the port's own icon (tools/make_icon.py draws it, no
+// art from the game) -- the executable's in Explorer, on shortcuts and the
+// taskbar -- and the version info.
 #include <winver.h>
+
+1 ICON "onemustfall.ico"
+
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION 0,1,0,0
 PRODUCTVERSION 0,1,0,0
