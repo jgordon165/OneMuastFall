@@ -401,5 +401,50 @@ do
     check(#wide == 96 * 3 and wide:byte(1) == 0 and wide:byte(31 * 3 + 1) == 240, "cutscene: colours stretched")
 end
 
+do
+    -- the combo breaker and the hit cap (extras)
+    package.loaded["game.breaker"] = nil
+    local B = require("game.breaker")
+    local events = {}
+    local function har(x)
+        return { x = x, vx = 0, ctx = { combo_breaker = true, hit_cap = 0, event = function(_, k) events[#events + 1] = k end },
+                 h = { health = 200, health_max = 200, state = 1, throw_duration = 0, is_grabbed = false } }
+    end
+    local o, e = har(100), har(130)
+    o.enemy = e
+    local recovered, cut = false, false
+    local function rec() recovered = true end
+    local function cutf() cut = true end
+    B.hit(o, 30)
+    check(not B.available(o), "breaker: one big hit isn't a combo")
+    check(not B.try(o, true, true, rec, cutf), "breaker: not yet")
+    B.hit(o, 12)
+    check(B.available(o), "breaker: two hits for 20%")
+    o.h.bk_punch, o.h.bk_kick = 0, 0
+    check(not B.try(o, true, false, rec, cutf), "breaker: punch alone does nothing")
+    check(B.try(o, false, true, rec, cutf), "breaker: kick within the window breaks")
+    check(recovered and cut and e.vx == B.PUSH and B.invincible(o) and events[#events] == "breaker",
+          "breaker: free, invincible, attacker shoved")
+    B.hit(o, 5); B.hit(o, 5); B.hit(o, 5)
+    check(not B.available(o), "breaker: one a combo")
+    for _ = 1, math.max(B.FREE, B.INVULN) do B.tick(o, true) end
+    check(not B.invincible(o), "breaker: invincibility wears off")
+    for _ = 1, 3 do B.hit(o, 1) end
+    check(B.available(o), "breaker: a new combo after time on your feet")
+    local p = har(0)
+    for _ = 1, 3 do B.blocked(p) end
+    check(not B.available(p), "breaker: three blocks aren't pinned")
+    B.blocked(p)
+    check(B.available(p), "breaker: four blocks in a row are")
+    p.h.throw_duration = 20
+    check(not B.available(p), "breaker: not out of a throw")
+    p.ctx.combo_breaker = false
+    p.h.throw_duration = 0
+    check(not B.available(p), "breaker: off unless chosen")
+    check(B.cap(p, 80) == 80, "hit cap: off")
+    p.ctx.hit_cap = 15
+    check(B.cap(p, 80) == 30 and B.cap(p, 10) == 10, "hit cap: 15% of 200")
+end
+
 if fails > 0 then error(fails .. " Lua test(s) failed") end
 print("all Lua tests passed")

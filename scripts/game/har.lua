@@ -12,6 +12,7 @@
 -- applied).
 
 local P = require("core.player")
+local B = require("game.breaker")
 
 local H = {}
 
@@ -256,7 +257,7 @@ local function in_range(o, e, move)
 end
 
 function H.is_invincible(o, move)
-    if P.isset(o, "zz") then return true end
+    if P.isset(o, "zz") or B.invincible(o) then return true end
     local c, id = move.category, cur_id(o)
     if c == CAT.CLOSE then
         return P.isset(o, "zg") or id == A.DAMAGE or id == A.STANDING_BLOCK or id == A.CROUCHING_BLOCK
@@ -361,6 +362,37 @@ function H.push_input(o, dir)
     end
 end
 
+-- the combo breaker (game/breaker.lua): back on your feet, or falling free
+local function break_free(o)
+    local h = o.h
+    h.endurance = math.max(h.endurance, h.endurance_max // 2)
+    h.in_stasis_ticks, h.block_duration = 0, 0
+    h.rehits, h.rehit_combo = {}, false
+    h.executing_move, h.damage_received = false, false
+    o.halt = false
+    if is_airborne(o) then
+        h.state = S.JUMPING
+        o.vx = 0
+        H.set_ani(o, A.JUMPING, false)
+    else
+        h.state = S.STANDING
+        o.vx, o.vy = 0, 0
+        H.set_ani(o, A.IDLE, true)
+    end
+end
+
+-- ... and the attacker's move cut short
+local function cut_short(e)
+    local h = e.h
+    if h.health <= 0 or h.state >= S.VICTORY or is_airborne(e) or h.throw_duration > 0 then return end
+    h.executing_move = false
+    h.state = S.STANDING
+    H.set_ani(e, A.IDLE, true)
+end
+
+local FREE_STATES = { [S.STANDING] = true, [S.WALKTO] = true, [S.WALKFROM] = true, [S.CROUCHING] = true,
+                      [S.CROUCHBLOCK] = true, [S.JUMPING] = true }
+
 --- One tick of input. `dir` is the stick as a numpad digit in screen terms
 --- ("6" = right, "5" = nothing); punch/kick: pressed this tick.
 function H.act(o, dir, punch, kick)
@@ -376,6 +408,8 @@ function H.act(o, dir, punch, kick)
         h.jump_delay = h.jump_delay - 1
         h.input_change_tick = ctx.tick
     end
+    -- (the breaker reads punch + kick even in a hit's pause)
+    if ctx.state ~= "starting" and B.try(o, punch, kick, break_free, cut_short) then return end
     if o.halt then return end
     if ctx.state == "starting" then return end
     if kick then h.kick_valid = INPUT_BUFFER_TICKS elseif punch then h.punch_valid = INPUT_BUFFER_TICKS end
@@ -621,6 +655,8 @@ function H.tick(o)
     if h.punch_valid > 0 then h.punch_valid = h.punch_valid - 1 end
     if h.kick_valid > 0 then h.kick_valid = h.kick_valid - 1 end
     if h.in_stasis_ticks == 0 and h.throw_duration == 0 then handle_stun(o) end
+    B.tick(o, FREE_STATES[h.state] and not h.air_attacked and h.block_duration == 0 and h.endurance >= 0
+               and h.throw_duration == 0 and cur_id(o) ~= A.DAMAGE)
     if h.in_stasis_ticks > 0 then
         h.in_stasis_ticks = h.in_stasis_ticks - 1
         o.halt = h.in_stasis_ticks > 0
@@ -768,6 +804,8 @@ function H.take_damage(o, move, attacker)
     h.in_stasis_ticks = 1
     local dmg, stun = calc_damage(attacker, move)
     if h.rehit_combo then dmg = 10 * dmg // 6 end
+    dmg = B.cap(o, dmg)   -- the hit cap, an extra (game/extras.lua)
+    B.hit(o, dmg)
     h.last_damage_value = dmg
     h.last_stun_value = stun
     h.executing_move = false
@@ -931,6 +969,7 @@ local function collide_with_har(a, b, loop)
     if H.is_blocking(b, move) and not P.isset(a, "bn") then
         ha.damage_done = true
         H.block(b, hx, hy, move.block_stun)
+        B.blocked(b)
         if P.isset(a, "i") and move.play_if_hit ~= 0 then H.set_ani(a, move.play_if_hit, false) end
         local bv = math.max(move.block_stun, 2)
         b.vx = -b.dir * (bv * (20 / 27) + 1)
@@ -982,6 +1021,7 @@ function H.collide_projectile(o, p)
     local h, ctx = o.h, o.ctx
     if p.hit_pixels_disabled or p.has_hit then return end
     if h.state == S.STANDING_UP or h.state == S.WALLDAMAGE or h.state >= S.VICTORY then return end
+    if B.invincible(o) then return end
     local air_hit = is_airborne(o)
     local move = p.owner.h.af.moves[p.anim.id]
     if not move then return end
@@ -996,6 +1036,7 @@ function H.collide_projectile(o, p)
         if move.successor ~= 0 and move.category ~= CAT.CLOSE then ctx:projectile_next(p, move.successor) end
         h.damage_received = false
         H.block(o, hx, hy, move.block_stun)
+        B.blocked(o)
         local bv = math.max(move.block_stun, 2)
         o.vx = -o.dir * (bv * (20 / 27) + 1)
         return

@@ -118,6 +118,17 @@ it's saved as SCORES.DAT in your preferences folder.
 Back blocks, down-back blocks low. Special moves are the original's
 motions from the AF files (the asset explorer shows each move's input).
 
+**Extras** (GAMEPLAY, off by default, kept in extras.cfg; every fight):
+
+- **COMBO BREAKER**: hit three times, or twice for 20% of your health,
+  before getting back on your feet, or pinned into blocking four hits in a
+  row: BREAK! flashes by your HAR's name, and punch + kick together breaks
+  free. You're back on your feet, nothing hits you for 0.6 s and the
+  attacker is shoved back. One per combo; throws can't be broken.
+- **HIT DAMAGE CAP**: 15, 20 or 25% of a HAR's health is the most any one
+  hit takes (in two player fights the throws do about 20%, and a few
+  specials, Katana's and Chronos's, 30% and more).
+
 The picture is the original's 320×200 shown at 4:3, as on a DOS monitor.
 
 ### Advanced settings

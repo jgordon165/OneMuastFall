@@ -20,6 +20,7 @@
 local P       = require("core.player")
 local Stage   = require("core.stage")
 local H       = require("game.har")
+local B       = require("game.breaker")
 local AI      = require("game.ai")
 local control = require("game.control")
 local pilots  = require("game.pilots")
@@ -42,6 +43,12 @@ function M:enter(args)
     self.photos, self.photo_req = nil, nil
     self.args = args
     self.tournament = args.tournament or false
+    -- the extras (game/extras.lua): the combo breaker and the hit cap
+    local ex = require("game.extras").values
+    self.combo_breaker = args.combo_breaker
+    if self.combo_breaker == nil then self.combo_breaker = ex.combo_breaker end
+    self.hit_cap = args.hit_cap or ex.hit_cap
+    self.breaker_flash = { 0, 0 }
     self.finish = nil
     self.stats = { hits = { 0, 0 }, attacks = { 0, 0 } }
     self.arena_id = args.arena or 0
@@ -299,6 +306,10 @@ function M:event(kind, o, move)
         self.scores[att]:hit(move.points or 0)
         self.scores[victim]:interrupted(self:callout_pos(victim))
     end
+    if kind == "breaker" then
+        self.breaker_flash[o.h.player_id + 1] = 70
+        self.scores[o.h.player_id + 1]:interrupted(self:callout_pos(o.h.player_id + 1))
+    end
     if kind == "defeat" and self.state ~= "ending" then
         self.state, self.state_ticks = "ending", 0
         self:defeat(o.h.player_id)
@@ -542,6 +553,9 @@ function M:step()
         return
     end
     self.tick = self.tick + 1
+    for i = 1, 2 do
+        if self.breaker_flash[i] > 0 then self.breaker_flash[i] = self.breaker_flash[i] - 1 end
+    end
     self:scene_tick()
     if self.done then return end
 
@@ -645,6 +659,19 @@ function M:draw_hud()
         else
             gfx.text(name, 316 - gfx.text_width(name, 1), 18, 0xE7, 1, 0xF8)
             gfx.text(har, 316 - gfx.text_width(har, 1), 25, 0xE7, 1, 0xF8)
+        end
+        -- the combo breaker: BREAK! by the HAR's name while it's yours to
+        -- use, COMBO BREAKER over the HAR when used
+        if self.combo_breaker and self.state == "fighting" and B.available(self.hars[i])
+            and (self.tick // 6) % 2 == 0 then
+            local t = "BREAK!"
+            gfx.text(t, i == 1 and (104 - gfx.text_width(t, 1)) or 216, 25, 0xCF, 1, 0xF8)
+        end
+        if self.breaker_flash[i] > 0 then
+            local t = "COMBO BREAKER"
+            local cx, cy = self:callout_pos(i)
+            local w = gfx.text_width(t, 0)
+            gfx.text(t, math.max(2, math.min(318 - w, math.floor(cx - w / 2))), cy - 10, 0xCF, 0, 0xF8)
         end
         -- the score, and the announcer's callouts on their way to it
         self.scores[i]:draw(self.scores[i].human)
