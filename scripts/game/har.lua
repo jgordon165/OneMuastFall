@@ -55,12 +55,26 @@ local function cur_id(o) return o.anim.id end
 -- Pick each move's script the way a one/two player match does: the first
 -- extra string ("normal" mode) when there is one, except for the moves
 -- whose extra strings are arm/leg speeds; "A1" scripts disable the move.
-local function prepare_moves(af)
+-- Each move's script: the normal string, an enhancement's (the special
+-- moves a secret challenger hands over), and in a tournament the arm or leg
+-- speed upgrade's (OpenOMF har_create). ESS (extra string selector): 1 arm
+-- speed, 2 leg speed, 3/4/5 specials scaled by arm / leg / both powers.
+local function prepare_moves(af, pilot, tournament, har_id)
+    local enh = pilot.enhancements and pilot.enhancements[har_id] or 0
     for _, m in pairs(af.moves) do
         local sel = m.extra_string_selector or 0
-        if #m.extra > 0 and sel ~= 1 and sel ~= 2 then
-            local s = m.extra[1]
+        local n = #m.extra
+        if n > 0 and sel ~= 1 and sel ~= 2 then
+            local idx = 0
+            if enh > 0 then
+                local e = math.min(1 + enh, n - 1)
+                if e >= 2 then idx = e end
+            end
+            local s = m.extra[idx + 1]
             if s and #s > 0 and s ~= "!" then m.script = s end
+        elseif n > 0 and tournament then
+            local lvl = sel == 1 and (pilot.arm_speed or 0) or (pilot.leg_speed or 0)
+            m.script = m.extra[math.min(lvl, n - 1) + 1]
         end
         if m.script == "A1" then m.move_string = "!" end
     end
@@ -68,7 +82,8 @@ end
 
 --- af: an omf.af() table (owned by this HAR); pilot: game/pilots.lua entry.
 function H.new(arena, af, player_id, pilot, x, dir)
-    prepare_moves(af)
+    local tournament = arena.tournament
+    prepare_moves(af, pilot, tournament, af.fighter_id)
     local idle = af.moves[A.IDLE]
     local o = P.new(idle, x, FLOOR, arena, {
         dir = dir, layer = 1, stl = af.sound_table,
@@ -91,10 +106,20 @@ function H.new(arena, af, player_id, pilot, x, dir)
         disabled = {},
     }
     o.h = h
-    -- stats (OpenOMF har_create, one/two player formulas)
-    h.endurance_max = af.endurance * 36 * (en + 16) // 23 // 10
-    h.stun_factor = 192 * (en + 30) // 25
-    h.health_max = math.floor((af.health * (en + 25) // 35) * 1.1)
+    -- stats (OpenOMF har_create: the one/two player formulas, or the
+    -- tournament's, where stun resistance counts and HP is x1.5)
+    h.tournament = tournament
+    if tournament then
+        local sr = pilot.stun_resistance or 0
+        h.endurance_max = af.endurance * 36 * (en + 25) // 37 // 10
+        h.endurance_max = h.endurance_max * (sr + 2) // 3
+        h.stun_factor = (sr + 3) * 144 * (en + 30) // 125
+        h.health_max = (af.health * (en + 25) // 35) * 0x180 // 256
+    else
+        h.endurance_max = af.endurance * 36 * (en + 16) // 23 // 10
+        h.stun_factor = 192 * (en + 30) // 25
+        h.health_max = math.floor((af.health * (en + 25) // 35) * 1.1)
+    end
     h.health = h.health_max
     h.endurance = 0
     local hmod, vmod = (ag + 35) / 45, (ag + 20) / 30
@@ -378,6 +403,7 @@ function H.act(o, dir, punch, kick)
         if H.is_walking(h) then h.state = S.STANDING end
         H.set_ani(o, m.id, false)
         h.executing_move = true
+        if (m.damage or 0) > 0 and o.ctx.event then o.ctx:event("attack", o, m) end
         if m.category == CAT.SCRAP then h.state = S.SCRAP
         elseif m.category == CAT.DESTRUCTION then h.state = S.DESTRUCTION
         else
@@ -717,9 +743,22 @@ local function calc_damage(attacker, move)
     if attacker.is_har and P.isset(attacker, "k") then multiplier = P.get(attacker, "k") + 10 end
     local dmg = move.damage * multiplier // 100
     if multiplier < 100 then dmg = dmg + 1 end
-    local power = attacker.h and attacker.h.pilot.power or 10
-    local stun = dmg
-    dmg = dmg * (20 + power) // 30 + 1
+    local pilot = attacker.h and attacker.h.pilot
+    local power = pilot and pilot.power or 10
+    if not (attacker.h and attacker.h.tournament) then
+        local stun = dmg
+        dmg = dmg * (20 + power) // 30 + 1
+        return dmg, stun
+    end
+    -- tournament: (limb power + 3) x 0.192 (0x31 in 8.8 fixed point)
+    local stun = dmg * (35 + power) // 45
+    dmg = dmg * (25 + power) // 35 + 1
+    local arm = ((pilot.arm_power or 0) + 3) * 0x31
+    local leg = ((pilot.leg_power or 0) + 3) * 0x31
+    local sel = move.extra_string_selector or 0
+    if sel == 1 or sel == 3 then dmg = dmg * arm >> 8
+    elseif sel == 2 or sel == 4 then dmg = dmg * leg >> 8
+    elseif sel == 5 then dmg = dmg * (arm * leg >> 8) >> 8 end
     return dmg, stun
 end
 
@@ -734,7 +773,13 @@ function H.take_damage(o, move, attacker)
     h.executing_move = false
 
     if h.throw_duration == 0 then
-        h.health = h.health - dmg
+        if h.tournament then
+            -- armor: damage / ((armor + 2.5) x 0.25)
+            local div = (((h.pilot.armor or 0) << 8) + 0x280) * 0x40 >> 8
+            h.health = h.health - (((dmg << 16) // div) >> 8)
+        else
+            h.health = h.health - dmg
+        end
         apply_stun_damage(o, stun)
     end
     if h.health <= 0 then

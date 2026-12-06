@@ -56,6 +56,28 @@ function M:enter()
             sys.log("FAIL " .. e.name .. ": " .. tostring(err))
         end
     end
+    -- a tournament save: a new pilot enters each tournament, is saved,
+    -- loaded back, and must encode to the same bytes
+    local career = require("game.career")
+    for _, trn in ipairs(career.TOURNAMENTS) do
+        local ok, err = pcall(function()
+            local c = career.new("SMOKE TEST", 0, 0)
+            c.file = "SMOKETST.CHR"
+            career.enter(c, trn)
+            assert(career.save(c), "save")
+            local saved = sys.load(c.file)
+            local d = assert(career.load(c.file))
+            assert(omf.chr_encode(d) == saved, "round trip")
+            assert(d.pilot.trn_name == trn and #d.enemies == #c.enemies, "contents")
+            assert(career.next_opponent(d), "an opponent")
+            career.delete(c.file)
+            sys.log(string.format("  %-12s save %d bytes, %d pilots, round trip ok", trn, #saved, #d.enemies))
+        end)
+        if not ok then
+            errors = errors + 1
+            sys.log("FAIL " .. trn .. " save: " .. tostring(err))
+        end
+    end
     audio.stop_all()
     sys.log(string.format("smoke: %d animations run, %d failures", total, errors))
     self.failed = errors > 0

@@ -25,7 +25,7 @@ This page collects what we know so far and where each fact comes from:
 | `MECHLAB.BK` | the mechlab: background, HARs on the platform, dashboards | decoded (BK) |
 | `NEWSROOM.BK` | the news after a fight, and a challenger's challenge | decoded (BK) |
 | `PLAYERS.PIC` | the photos a new pilot can pick | decoded |
-| `*.CHR` | a pilot's save: the pilot block + the state of every opponent | written by the game; layout below, not decoded yet |
+| `*.CHR` | a pilot's save: the pilot block + the state of every opponent | written by the game; decoded and written (`formats/chr.h`, `game/career.lua`) |
 
 ### TRN [OG, after OpenOMF's layout]
 
@@ -66,6 +66,16 @@ offset, and all four files pass (`tests/test_formats.cpp`).
   plus unknowns, XOR key (count × 68) & 0xFF.
 - The enemies' other fields (AI, quotes, photos) come from the TRN named
   in the pilot block.
+- Then the HAR's palette (48 colours, 6-bit), a u32, and the pilot's
+  photo as a sprite (width and height stored minus one).
+
+OneMuastFall reads and writes this byte for byte: the decoder keeps every
+block's raw bytes and the writer only overwrites the fields it knows, so
+the unknown bytes (and the garbage after string terminators, and the top
+two bits of the palette bytes) survive a load and save. The TRN pilot
+writer is checked the same way: every pilot in the four tournaments
+encodes back to its original 428 bytes. Saves are `NAME.CHR` in the
+preferences folder. No save made by the original has been tested yet.
 
 ## The four tournaments [OG]
 
@@ -118,12 +128,14 @@ Money is shown in thousands: the North American Open's description says
 | HAR prices | Jaguar 20,000, Shadow 36,000, Thorn 26,000, Pyros 28,000, Electra 29,000, Katana 32,000, Shredder 25,000, Flail 30,000, Gargoyle 24,000, Chronos 22,000, Nova 75,000 | **[OG]** MASTER.DAT `0x81d2c`, same as OpenOMF |
 | Upgrade base price per HAR | 380, 400, 350, 400, 500, 330, 420, 370, 450, 360, 700 | **[OG]** `0x81fe4` |
 | Upgrade level multipliers | 0, 1, 3, 7, 12, 18, 30, 50, 75, 120 | **[OG]** `0x82010` |
-| Upgrade price | base × level multiplier × 2 for arm/leg power and speed, × 5 for armor, × 3 for stun resistance | [OpenOMF] |
+| Upgrade price | base × multiplier of the level you buy × 2 for arm/leg power and speed, × 5 for armor, × 3 for stun resistance | **[OG]** `0x3c764` (buying) |
+| Upgrade sell price | 70% of the current level's price (× 140, 350, 210 / 100) | **[OG]** `0x3c764` (OpenOMF: 85%) |
 | Upgrade limits per HAR | not found as a table in the executable | [OpenOMF] values, [?] origin |
 | Training (POWER/AGILITY/ENDURANCE) | the original stores price ÷ 10: 5, 8, 12, 18, 24, 30, 45, 60, 80, 110, 150, 250, 400, 700, 1,000, 1,400, 2,000, 2,800, 4,000, 5,500, 7,500, 10,000, 14,000, 20,000, **30,000** | **[OG]** `0x81e04`. OpenOMF has the same values × 10 but stops one level short |
-| Trade-in value | 70% of the HAR and its upgrades | [OpenOMF] |
-| Winnings | uses the loser's value and money, his winnings, your rank and the tournament multiplier (`calculate_winnings`) | [OpenOMF]; its rank-bonus table matches the original's at `0x82398` **[OG]**, the formula is unchecked |
-| Repair cost | OpenOMF calls its own formula "completely bogus" | **[?]**: to trace in MASTER.DAT, from the report at `0x64300` |
+| A pilot's value (trade-in, winnings) | 85% of the HAR's price plus every upgrade level bought | **[OG]** `0x3c764` (OpenOMF: 70%, one level short) |
+| Winnings | loser's worth = (his value + money) ÷ 45 + his winnings (integers); w = worth + (your value − 17,000 − 500) ÷ rank scale ÷ 30; + rank money × the bonus for your rank (5 past rank 34); × 0.7; × the tournament's multiplier; truncated after each step. Rank scale = (1 + 0.1 (rank − 1))² × (1 + 0.2 (rank − 1)) | **[OG]** `0x63ecf`..`0x64038` (Watcom soft-float calls), bonus table `0x82398` |
+| Repair cost | (max HP − HP left) × 0.55 × (S ÷ 37 + 0.77) × the HAR's factor; S = 8 × (arm speed + leg speed + arm power + leg power) + 4 × armor + 10 × stun resistance; factors Jaguar 1.05, Shadow 1.10, Thorn 1.00, Pyros 1.25, Electra 1.12, Katana 1.14, Shredder 1.05, Flail 1.10, Gargoyle 1.20, Chronos 1.27, Nova 1.42. Win or lose | **[OG]** `0x63a90`, factors `0x823dc` |
+| In debt after a fight | win or lose: Plug sells the priciest upgrade (ties: arm speed, leg speed, arm power, leg power, stun, armor) and clears what's still owed; with none to sell, a warning; already in debt before the fight, you're out (rank 0, no tournament) | **[OG]** `0x63f..0x6417e`, `0x3cbb0` |
 | Score multiplier | 50 / 100 / 150 / 200 by the pilot's tournament difficulty (ALUMINUM .. HEAVY METAL) | **[OG]** fight start, `0x30cba`; for the arena to use in tournament fights |
 
 ### What upgrades do in a fight [OpenOMF]
@@ -156,24 +168,52 @@ The VS screen and the newsroom are needed by the one-player game too
    ladder (`game/ladder.lua`, `game/campaign.lua`: random unbeaten
    opponents, dealt HARs, AI skill growing with each win, Kreissack, the
    endings).
-2. **Saves:** decode and write CHR, with a round-trip test against a save
-   made by the original. Saves go in the preferences folder.
-3. **Mechlab:** MECHLAB.BK with the HAR on the platform and the
-   dashboards. NEW (name, photo, colours, difficulty), LOAD, DELETE, NEW
-   TOURNAMENT, QUIT. Controller-friendly, with an on-screen keyboard for
-   the name on the 360.
-4. **The tournament fight loop:** next opponent → VS (quote) → arena with
-   tournament stats (HP × 1.5, power/armor damage, speed strings,
-   difficulty) → ranks and money → Plug's financial report → back to the
-   mechlab.
-5. **Economy:** TRAINING COURSES, BUY, SELL, upgrades, repair cost (traced
-   in MASTER.DAT first), the going-broke rules.
-6. **Challengers:** the newsroom challenge, enhancements, champion
-   cutscenes and HAR endings, moving between tournaments.
+2. **Saves** (done): CHR decode and write (`formats/chr.h`,
+   `omf.chr_decode` / `omf.chr_encode`), a new pilot and entering a
+   tournament (`game/career.lua`: ranks, rank money, opponents with no HAR
+   buy one and spend the rest on upgrades), and the price tables and
+   winnings (`game/economy.lua`). `--smoke` enters each tournament, saves,
+   loads and checks the bytes round-trip.
+3. **Mechlab** (done): `scenes/mechlab.lua` and the hand-of-doom menus
+   (`ui/labmenu.lua`): the room with the HAR turning on the platform in its
+   colours, the pilot's dashboard (photo, record, money, tournament, the
+   HAR's special moves, the training and upgrade gauges), and NEW (name,
+   photo, difficulty, tournament), LOAD, DELETE, NEW TOURNAMENT (with the
+   original's forfeit and "work as a mechanic" questions), QUIT. The name
+   can be typed or spelled with the d-pad (Up/Down letter, Right next, Left
+   erase). The last pilot is loaded on entry and saved on the way out.
+   ARENA, TRAINING, BUY, SELL and SIM are wired in the next steps.
+4. **The tournament fight loop** (done, `game/tournament.lua`): ARENA →
+   the VS screen (both photos, the opponent's quote) → one round in a
+   random arena with tournament stats (`game/har.lua`: HP × 1.5, damage
+   × (limb power + 3) × 0.192 and ÷ (armor + 2.5) × 0.25, the speed
+   upgrades' move strings, stun resistance; the AI at ALUMINUM = VETERAN …
+   HEAVY METAL = ULTIMATE; the photos in the HUD) → ranks, wins, money,
+   Plug's verdict and the save → the newsroom (names and pronouns from the
+   photos) → Plug's financial report (VS.BK: winnings, bonuses, repairs,
+   profit, both sides' fight statistics) → the mechlab. Esc in the fight
+   forfeits. The scrapes on the HAR in Plug's hangar are still missing.
+5. **Economy** (done): TRAINING COURSES (the three trainers, the original's
+   25 prices), BUY and SELL (the six upgrades to each HAR's limits, the
+   three colours, TRADE ROBOT among the HARs you can afford), each with the
+   original's confirm question; and the money traced in MASTER.DAT: value,
+   sell price, winnings, repair cost and the debt rules (table above).
+6. **Challengers and champions** (done): after a win, a secret pilot whose
+   requirements you met (rank, best rank, vitality, accuracy, average
+   damage, difficulty, HAR, scrap / destruction finish, beating a given
+   pilot; after a secret pilot only one chained to him) issues a public
+   challenge in the newsroom after Plug's report ("Do you want to fight
+   this challenger?"). Destroying a secret pilot one enhancement ahead of
+   you hands it over (the enhanced special-move strings), and a secret
+   pilot beaten (or one who fights only once) is retired. Beating the
+   champion: the newsroom's NEW CHAMPION, then the tournament's BK
+   cutscene (`scenes/trn_cutscene.lua`: your HAR's colours stretched to
+   3 × 32 shades, END.PSM, the TRN's ending pages for your HAR), then
+   Plug. NEW TOURNAMENT moves on to the next one.
 7. **The rest:** SIM, and the AI using each pilot's attitude, preferences
    and learning.
 
-Open questions to settle in MASTER.DAT as each phase is built: the repair
-formula, where the upgrade limits come from, how "fight only once"
+Open questions to settle in MASTER.DAT as each phase is built: where the
+upgrade limits come from, how "fight only once"
 pilots are retired, how an unranked challenger's rank works, and CHR's
 unknown bytes (20 after the pilot block, 25 in each opponent's 68).

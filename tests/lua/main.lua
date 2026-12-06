@@ -256,5 +256,150 @@ do
     check(news.story(false, 80, 1) == 26 and news.story(false, 0, 2) == 46, "news: losses")
 end
 
+do
+    -- the tournament economy
+    local E = require("game.economy")
+    local p = { har = 0, money = 2000, arm_power = 0, leg_power = 0, arm_speed = 0, leg_speed = 0,
+                armor = 0, stun_resistance = 0, power = 0, agility = 0, endurance = 0, rank = 11 }
+    check(E.upgrade_price(p, "arm_power") == 380 * 1 * 2, "economy: first arm upgrade")
+    check(E.upgrade_price(p, "armor") == 380 * 5, "economy: armor costs x5")
+    check(E.upgrade(p, "arm_power") and p.money == 1240 and p.arm_power == 1, "economy: buy")
+    check(E.upgrade_price(p, "arm_power") == 380 * 3 * 2, "economy: second level")
+    p.armor = 5
+    check(not E.can_upgrade(p, "armor"), "economy: Jaguar armor tops out at 5")
+    check(E.training_price(p, "power") == 50 and E.train(p, "power") and p.power == 1, "economy: training")
+    check(E.har_value({ har = 0 }) == 17000, "economy: a bare Jaguar is worth 85%")
+    check(E.har_value({ har = 0, arm_power = 2 }) == (20000 + 380 * 1 * 2 + 380 * 3 * 2) * 85 // 100,
+          "economy: value counts every level bought")
+    check(E.sell_price({ har = 0, armor = 2 }, "armor") == 380 * 3 * 350 // 100, "economy: armor sells for 70%")
+    -- Plug's bill: 100 HP lost on a bare Jaguar = 100 x 0.55 x 0.77 x 1.05
+    check(E.repair_cost({ har = 0 }, 300, 200) == 44, "economy: repair, bare")
+    -- with arm speed 2 and stun 1: S = 26, x (26/37 + 0.77)
+    check(E.repair_cost({ har = 3, arm_speed = 2, stun_resistance = 1 }, 300, 0) == 303, "economy: repair, upgraded")
+    check(E.format(1234567) == "1,234,567" and E.format(-1500) == "-1,500" and E.format(12) == "12", "economy: format")
+    local seq = { 3, 0, 1, 2 }
+    local i = 0
+    local rnd = function(n) i = i + 1; return (seq[(i - 1) % #seq + 1]) % n end
+    local ai = { har = 255, money = 30000, arm_power = 0, leg_power = 0, arm_speed = 0, leg_speed = 0, armor = 0, stun_resistance = 0 }
+    E.buy_random_har(ai, rnd)
+    check(ai.har ~= 255 and ai.money == 30000 - E.HAR_PRICE[ai.har], "economy: AI buys a HAR")
+    E.buy_random_upgrades(ai, rnd)
+    local cheapest = math.huge
+    for _, u in ipairs(E.UPGRADES) do
+        if E.can_upgrade(ai, u.key) then cheapest = math.min(cheapest, E.upgrade_price(ai, u.key)) end
+    end
+    check(ai.money < cheapest, "economy: AI spends until it can't")
+    local C = require("game.career")
+    check(C.filename("Ace Pilot!") == "ACE_PILOT_.CHR", "career: save name")
+end
+
+do
+    -- a tournament's description: the layout tags, then the text
+    package.loaded["game.res"] = { text = function() return "" end, bk = function() end }
+    package.loaded["scenes.mechlab"] = nil
+    local lab = require("scenes.mechlab")
+    local d = lab.parse_description("{WIDTH 240}\n{CENTER 202}{VMOVE 53}{SIZE 6}The WAR invitational.\n\nFEE: 5,000k\n{CENTER 160}")
+    check(d.width == 240 and d.center == 202 and d.vmove == 53 and d.color == -1, "mechlab: description tags")
+    check(d.text == "The WAR invitational.\n\nFEE: 5,000k" and d.x == 82, "mechlab: description text")
+    local n = lab.parse_description("{WIDTH 290}\n{VMOVE 63}{SIZE 6}{COLOR 153}Hi")
+    check(n.color == 153 and n.x == 15 and n.text == "Hi", "mechlab: centred when no CENTER")
+end
+
+do
+    -- a tournament result: ranks swap, money and Plug's verdict
+    package.loaded["game.career"] = nil
+    local C = require("game.career")
+    C.save = function() return true end
+    package.loaded["game.tournament"] = nil
+    local T = require("game.tournament")
+    local function pilot(rank, extra)
+        local p = { rank = rank, har = 0, money = 1000, wins = 0, losses = 0, arm_power = 0, leg_power = 0,
+                    arm_speed = 0, leg_speed = 0, armor = 0, stun_resistance = 0 }
+        for k, v in pairs(extra or {}) do p[k] = v end
+        return p
+    end
+    local function career()
+        local c = { pilot = pilot(3, { enemies_ex_unranked = 3, trn_rank_money = 10, trn_winnings_mult = 1 }),
+                    enemies = { { pilot = pilot(1) }, { pilot = pilot(2) }, { pilot = pilot(4) }, { pilot = pilot(0) } } }
+        return c
+    end
+    local zero = function() return 0 end
+    local c = career()
+    local r = T.result(c, c.enemies[2], true, { health = { 80, 0 } }, 5000, zero)
+    check(c.pilot.rank == 2 and c.enemies[2].pilot.rank == 3 and c.enemies[1].pilot.rank == 1, "tournament: a win swaps ranks")
+    check(c.pilot.wins == 1 and c.enemies[2].pilot.losses == 1, "tournament: wins and losses")
+    check(r.bonuses == 5 and r.profit == r.bonuses + r.winnings - r.repair and r.plug == T.PLUG.WIN_BIG, "tournament: the report")
+    check(c.pilot.money == 1000 + r.profit, "tournament: profit paid")
+    c = career()
+    T.result(c, c.enemies[4], true, { health = { 50, 0 } }, 0, zero)
+    check(c.pilot.rank == 3, "tournament: a secret pilot doesn't move your rank")
+    c = career()
+    r = T.result(c, c.enemies[2], false, { health = { 0, 50 } }, 0, zero)
+    check(c.pilot.rank == 4 and c.enemies[3].pilot.rank == 3 and r.plug == T.PLUG.LOSE, "tournament: a loss drops you one")
+    c = career()
+    c.pilot.money, c.pilot.armor = -500, 2
+    r = T.result(c, c.enemies[2], false, { health = { 0, 50 } }, 0, zero)
+    check(r.plug == T.PLUG.SOLD_UPGRADE and r.sold == "LEVEL 2 ARMOR PLATE" and c.pilot.armor == 1, "tournament: Plug sells an upgrade")
+    c = career()
+    c.pilot.money = -500
+    r = T.result(c, c.enemies[2], false, { health = { 0, 50 } }, 0, zero)
+    check(r.plug == T.PLUG.KICK_OUT and c.pilot.rank == 0 and c.pilot.money == 0, "tournament: kicked out the second time")
+    c = career()
+    c.pilot.rank = 2
+    r = T.result(c, c.enemies[1], true, { health = { 50, 0 } }, 0, zero)
+    check(r.champion and c.pilot.rank == 1 and c.enemies[1].pilot.rank == 2, "tournament: champion")
+end
+
+do
+    -- secret challengers, enhancements, retiring
+    package.loaded["game.career"] = nil
+    local C = require("game.career")
+    C.save = function() return true end
+    package.loaded["game.tournament"] = nil
+    local T = require("game.tournament")
+    local function req(t)
+        local q = { rank = 0, max_rank = 0, vitality = 0, accuracy = 0, avg_damage = 0, difficulty = 0, har = 0,
+                    enemy = 0, scrap = false, destroy = false }
+        for k, v in pairs(t or {}) do q[k] = v end
+        return q
+    end
+    local function pl(rank, t)
+        local p = { rank = rank, har = 0, money = 500, wins = 0, losses = 0, requires = req(),
+                    enhancements = { [0] = 0 } }
+        for k, v in pairs(t or {}) do p[k] = v end
+        return { pilot = p }
+    end
+    local c = { pilot = { rank = 3, har = 0, money = 500, difficulty = 1, wins = 0, losses = 0,
+                          enhancements = { [0] = 0 }, enemies_inc_unranked = 6, enemies_ex_unranked = 4 },
+                enemies = { pl(1), pl(2), pl(4),
+                            pl(0, { name = "Christian", secret = true, requires = req({ enemy = 2, destroy = true }),
+                                    enhancements = { [0] = 1 } }),
+                            pl(0, { name = "Jazzy", secret = true, requires = req({ rank = 2, vitality = 50, scrap = true }) }) } }
+    local info = { health = { 80, 0 }, stats = { { ratio = 50, average = 10 } }, finish = "scrap" }
+    check(T.find_challenger(c, c.enemies[2], info) == nil, "challenger: none without the finish")
+    info.finish = "destruction"
+    c.pilot.rank = 2
+    local ch = T.find_challenger(c, c.enemies[2], info)
+    check(ch == c.enemies[4], "challenger: the requirements met")
+    -- after beating a secret pilot only one that requires him may follow
+    c.enemies[2].pilot.secret = true
+    check(T.find_challenger(c, c.enemies[2], info) == c.enemies[4], "challenger: chained to the one beaten")
+    c.enemies[3].pilot.secret = true
+    check(T.find_challenger(c, c.enemies[3], info) == nil, "challenger: no chain from another secret")
+    c.enemies[3].pilot.secret = nil
+    -- destroying Christian hands over his enhancement, and he's gone
+    local r = T.result(c, c.enemies[4], true, { health = { 60, 0 }, finish = "destruction" }, 0, function() return 0 end)
+    check(c.pilot.enhancements[0] == 1 and r.plug == T.PLUG.ENHANCEMENT, "enhancement handed over")
+    check(c.enemies[4].pilot.rank == 7, "a beaten secret pilot is retired")
+    -- the cutscene's colours: 16 shades stretched to 32
+    package.loaded["scenes.trn_cutscene"] = nil
+    local cut = require("scenes.trn_cutscene")
+    local band = {}
+    for i = 0, 15 do band[#band + 1] = string.char(i * 16, 0, 255 - i * 16) end
+    local rgb = table.concat(band):rep(3)
+    local wide = cut.expand(rgb)
+    check(#wide == 96 * 3 and wide:byte(1) == 0 and wide:byte(31 * 3 + 1) == 240, "cutscene: colours stretched")
+end
+
 if fails > 0 then error(fails .. " Lua test(s) failed") end
 print("all Lua tests passed")
