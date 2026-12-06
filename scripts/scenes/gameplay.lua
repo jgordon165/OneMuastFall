@@ -1,5 +1,7 @@
 -- GAMEPLAY: the fight options of the one and two player games: the
--- computer's level, the rounds and the game speed. (The arena isn't one:
+-- computer's level, the rounds and the game speed; and the EXTRAS, rules
+-- the original hasn't (game/extras.lua, kept between sessions): the combo
+-- breaker and the hit damage cap, for every fight. (The arena isn't one:
 -- the one player game moves through them, and in a two player game
 -- player 1 picks it on the VS screen.) Reached from the main menu.
 --
@@ -9,6 +11,7 @@ local Stage  = require("core.stage")
 local scenes = require("core.scenes")
 local res    = require("game.res")
 local ui     = require("ui.menu")
+local extras = require("game.extras")
 
 local M = {}
 
@@ -36,10 +39,14 @@ end
 function M:lines()
     local c = M.choice
     local r = M.ROUNDS[c.rounds]
+    local function line(k, l, v) return { key = k, label = l, value = v } end
+    local cap = extras.values.hit_cap
     return {
-        { key = "difficulty", label = "LEVEL     " .. M.DIFFICULTY[c.difficulty] },
-        { key = "rounds", label = "ROUNDS    " .. (r == 1 and "ONE ROUND" or ("BEST " .. (r // 2 + 1) .. " OF " .. r)) },
-        { key = "speed", label = "SPEED     " .. string.rep("#", c.speed) .. string.rep(".", 10 - c.speed) },
+        line("difficulty", "LEVEL", M.DIFFICULTY[c.difficulty]),
+        line("rounds", "ROUNDS", r == 1 and "ONE ROUND" or ("BEST " .. (r // 2 + 1) .. " OF " .. r)),
+        line("speed", "SPEED", string.rep("#", c.speed) .. string.rep(".", 10 - c.speed)),
+        line("breaker", "COMBO BREAKER", extras.values.combo_breaker and "ON" or "OFF"),
+        line("cap", "HIT DAMAGE CAP", cap == 0 and "OFF" or (cap .. "% OF HEALTH")),
         { key = "back", label = "DONE" },
     }
 end
@@ -50,7 +57,9 @@ function M:change(key, d)
     local c = M.choice
     if key == "rounds" then c.rounds = cycle(c.rounds, d, 1, #M.ROUNDS)
     elseif key == "difficulty" then c.difficulty = cycle(c.difficulty, d, 1, #M.DIFFICULTY)
-    elseif key == "speed" then c.speed = math.max(0, math.min(10, c.speed + d)) end
+    elseif key == "speed" then c.speed = math.max(0, math.min(10, c.speed + d))
+    elseif key == "breaker" then extras.values.combo_breaker = not extras.values.combo_breaker; extras.save()
+    elseif key == "cap" then extras.cycle_cap(d); extras.save() end
 end
 
 function M:update(dt)
@@ -80,7 +89,13 @@ function M:draw()
         local c = i == self.sel and ui.COLOR_ACTIVE or ui.COLOR_INACTIVE
         local tx = l.key == "back" and (x + (w - gfx.text_width(l.label, 1)) // 2) or (x + 10)
         gfx.text(l.label, tx, y + 8 + (i - 1) * 11, c, 1)
+        if l.value then gfx.text(l.value, x + 106, y + 8 + (i - 1) * 11, c, 1) end
     end
+    local help = ({
+        breaker = "COMBOS AND CORNERS: PUNCH + KICK BREAKS FREE",
+        cap = "NO SINGLE HIT TAKES MORE THAN THIS",
+    })[lines[self.sel].key]
+    if help then gfx.text(help, (320 - gfx.text_width(help, 1)) // 2, 180, ui.COLOR_ACTIVE, 1) end
     gfx.text("LEFT/RIGHT CHANGES", (320 - gfx.text_width("LEFT/RIGHT CHANGES", 1)) // 2, 190, ui.COLOR_INACTIVE, 1)
 end
 
