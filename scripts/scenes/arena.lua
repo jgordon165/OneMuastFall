@@ -41,6 +41,9 @@ function M:enter(args)
     self.done, self.fight_at = false, nil
     self.photos, self.photo_req = nil, nil
     self.args = args
+    self.tournament = args.tournament or false
+    self.finish = nil
+    self.stats = { hits = { 0, 0 }, attacks = { 0, 0 } }
     self.arena_id = args.arena or 0
     local bk = res.bk("ARENA" .. self.arena_id .. ".BK")
     -- the round announcements change the sound table, so use a copy
@@ -75,7 +78,7 @@ function M:enter(args)
     -- multiplier of the computer's level, or 100 between two players
     local p1, p2 = args.players[1], args.players[2]
     local level = (p1.ai == nil) ~= (p2.ai == nil) and (p1.ai or p2.ai) or nil
-    local mult = Score.multiplier(level)
+    local mult = args.score_multiplier or Score.multiplier(level)
     self.scores = {
         Score.new(1, p1.ai == nil and not p1.controller, mult, p1.score),
         Score.new(2, p2.ai == nil and not p2.controller, mult, p2.score),
@@ -98,7 +101,11 @@ function M:load_palette()
     if self.bk.file_id == 128 and self.bk.palettes[self.round] then
         gfx.set_base(self.bk.palettes[self.round]:sub(0x60 * 3 + 1, 0xA0 * 3), 0x60)
     end
-    for i = 1, 2 do pilots.load_colors(self.altpal, i - 1, self.args.players[i].pilot) end
+    for i = 1, 2 do
+        local pl = self.args.players[i]
+        if pl.load_colors then pl.load_colors(self.altpal, i - 1)
+        else pilots.load_colors(self.altpal, i - 1, pl.pilot) end
+    end
     Stage.menu_colors()
     gfx.base_color(0, 0, 0, 0)
     gfx.reset_palette()
@@ -279,7 +286,13 @@ function M:event(kind, o, move)
         sys.log(string.format("t%d %s p%d move %s hp %d/%d end %d/%d", self.tick, kind, o.h.player_id + 1,
             move and move.id or "-", o.h.health, o.h.health_max, o.h.endurance, o.h.endurance_max))
     end
+    if kind == "attack" then
+        local i = o.h.player_id + 1
+        self.stats.attacks[i] = self.stats.attacks[i] + 1
+    end
     if kind == "hit" and move then
+        local a = 2 - o.h.player_id
+        self.stats.hits[a] = self.stats.hits[a] + 1
         -- the announcer: the attacker scores, the one hit loses their run
         local victim = o.h.player_id + 1
         local att = 3 - victim
@@ -376,6 +389,7 @@ function M:score_tick()
         -- the finishing move
         if not self.finisher_called and (o.h.state == H.STATE.SCRAP or o.h.state == H.STATE.DESTRUCTION) then
             self.finisher_called = true
+            self.finish = o.h.state == H.STATE.SCRAP and "scrap" or "destruction"
             self.scores[i]:finisher(o.h.state == H.STATE.SCRAP and "scrap" or "destruction", self:callout_pos(i))
         end
         self.scores[i]:tick()
@@ -439,17 +453,40 @@ function M:scene_tick()
     end
 end
 
-function M:finish_match()
-    self.done = true
-    local cb = self.args.on_done
-    local health = {}
+--- How the fight left the HARs: { health = %, hp, hp_max, stats }.
+function M:result_info()
+    local health, hp, hp_max = {}, {}, {}
     for i = 1, 2 do
         local h = self.hars[i].h
         health[i] = math.max(0, h.health * 100 // math.max(1, h.health_max))
+        hp[i], hp_max[i] = math.max(0, h.health), h.health_max
     end
-    if cb then cb(self.winner, { self.scores[1].total, self.scores[2].total },
-                  { health = health, photos = self.photos })
+    return { health = health, hp = hp, hp_max = hp_max, photos = self.photos, stats = self:fight_stats(),
+             finish = self.finish }
+end
+
+function M:finish_match()
+    self.done = true
+    local cb = self.args.on_done
+    if cb then cb(self.winner, { self.scores[1].total, self.scores[2].total }, self:result_info())
     else scenes.switch(require("scenes.menu")) end
+end
+
+--- Plug's FIGHT STATISTICS: hits landed, average damage, failed attacks,
+--- hit/miss ratio, for each side.
+function M:fight_stats()
+    local out = {}
+    for i = 1, 2 do
+        local hits, att = self.stats.hits[i], self.stats.attacks[i]
+        local foe = self.hars[3 - i].h
+        out[i] = {
+            hits = hits,
+            average = hits > 0 and (foe.health_max - foe.health) / hits or 0,
+            failed = math.max(0, att - hits),
+            ratio = att > 0 and math.min(100, 100 * hits // att) or 0,
+        }
+    end
+    return out
 end
 
 local function move_object(o)
@@ -551,7 +588,7 @@ end
 
 function M:update(dt)
     if input.pressed("escape", "pad_back") then
-        if self.args.on_quit then self.args.on_quit() else scenes.switch(require("scenes.menu")) end
+        if self.args.on_quit then self.args.on_quit(self:result_info()) else scenes.switch(require("scenes.menu")) end
         return
     end
     for i = 1, 2 do self.ctrl[i]:poll() end
@@ -611,14 +648,46 @@ function M:draw_hud()
         end
         -- the score, and the announcer's callouts on their way to it
         self.scores[i]:draw(self.scores[i].human)
-        -- round tokens (BK animation 27: sprite 1 empty, 0 won)
+        -- tournament: the pilots' photos at 70% (OpenOMF arena_create);
+        -- otherwise round tokens (BK animation 27: sprite 1 empty, 0 won)
+        local photo = self.args.players[i].photo
         local tok = self.bk.anims[27]
-        if tok then
+        if self.tournament then
+            if photo and photo.img then self:draw_photo(photo, i) end
+        elseif tok then
             for j = 0, math.ceil(self.rounds / 2) - 1 do
                 local tx = (i == 1) and (110 + 9 * j + 3 + j) or (210 - 9 * j - 3 - j)
                 local sp = tok.sprites[(j < self.wins[i] and 0 or 1) + 1]
                 if sp then gfx.draw(sp.img, tx + sp.x, 9 + sp.y, false, false, false) end
             end
+        end
+    end
+end
+
+-- A pilot's photo shrunk to 70% (nearest pixel), cached: player 1's from
+-- x 107 rightwards, player 2's mirrored, ending at x 213.
+function M:draw_photo(photo, i)
+    self.small = self.small or {}
+    local sm = self.small[i]
+    if not sm or sm.src ~= photo then
+        local w, h = photo.w * 7 // 10, photo.h * 7 // 10
+        local px = {}
+        for y = 0, h - 1 do
+            for x = 0, w - 1 do
+                local sx = (i == 1) and (x * 10 // 7) or (photo.w - 1 - x * 10 // 7)
+                px[#px + 1] = photo.img:pixel(sx, y * 10 // 7) or 0
+            end
+        end
+        sm = { src = photo, w = w, h = h, px = px }
+        self.small[i] = sm
+    end
+    local x0 = i == 1 and 107 or 213 - sm.w
+    local k = 0
+    for y = 0, sm.h - 1 do
+        for x = 0, sm.w - 1 do
+            k = k + 1
+            local c = sm.px[k]
+            if c ~= 0 then gfx.pset(x0 + x, 5 + y, c) end
         end
     end
 end

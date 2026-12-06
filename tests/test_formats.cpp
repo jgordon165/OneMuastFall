@@ -11,6 +11,7 @@
 #include "formats/bk.h"
 #include "formats/font.h"
 #include "formats/language.h"
+#include "formats/chr.h"
 #include "formats/trn.h"
 #include "formats/pic.h"
 #include "formats/sounds.h"
@@ -128,7 +129,35 @@ static void testRealData(const fs::path& dir) {
             CHECK(trn.enemies.size() == trn.enemyCount && trn.enemyCount >= 10);
             CHECK(!trn.locales[0].title.empty() && trn.locales[0].logo.w > 0);
             CHECK(!trn.enemies[0].name.empty() && !trn.enemies[0].quotes[0].empty());
-            for (auto& en : trn.enemies) CHECK(en.harId <= 10 || en.harId == 255);
+            for (auto& en : trn.enemies) {
+                CHECK(en.harId <= 10 || en.harId == 255);
+                // writing the fields back gives the same bytes: every offset and bitfield
+                CHECK(writePilotBlock(en) == en.raw);
+            }
+            // a save made from this tournament survives a round trip byte for byte
+            ChrFile chr;
+            chr.pilot = trn.enemies[0];
+            chr.pilot.name = "TESTER";
+            chr.pilot.money = 2000;
+            chr.pilot.enemiesIncUnranked = uint16_t(trn.enemies.size());
+            chr.pilot.enemiesExUnranked = 0;
+            chr.extra.assign(20, 0x5A);
+            for (size_t k = 0; k < trn.enemies.size(); ++k) {
+                ChrEnemy ce;
+                ce.pilot = trn.enemies[k];
+                ce.raw.assign(68, uint8_t(k));
+                ce.trnIndex = uint8_t(k);
+                chr.enemies.push_back(ce);
+            }
+            chr.photo = trn.locales[0].logo;
+            Bytes saved = saveChr(chr);
+            ChrFile back;
+            std::string cerr;
+            CHECK(loadChr(saved, back, &cerr));
+            CHECK(back.pilot.name == "TESTER" && back.pilot.money == 2000);
+            CHECK(back.enemies.size() == trn.enemies.size() && back.enemies[3].pilot.name == trn.enemies[3].name);
+            CHECK(back.enemies[3].trnIndex == 3 && back.extra == chr.extra);
+            CHECK(saveChr(back) == saved);
             decodeSprite(trn.locales[0].logo);
             std::printf("  %-12s %zu pilots, fee %d, \"%s\"\n", e.path().filename().string().c_str(),
                         trn.enemies.size(), trn.registrationFee, trn.locales[0].title.c_str());

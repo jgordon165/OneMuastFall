@@ -12,6 +12,8 @@ extern "C" {
 #include <SDL.h>
 
 #include <algorithm>
+#include <cctype>
+#include <type_traits>
 #include <cstdio>
 #include <fstream>
 #include <memory>
@@ -32,6 +34,8 @@ extern "C" {
 #include "formats/font.h"
 #include "formats/language.h"
 #include "formats/pic.h"
+#include "formats/chr.h"
+#include "vfs.h"
 #include "formats/trn.h"
 #include "formats/sounds.h"
 
@@ -365,6 +369,12 @@ void pushPilot(lua_State* L, const omf::Pilot& p) {
     setInt(L, "total_value", p.totalValue);
     setInt(L, "photo", p.photoId);
     setBool(L, "is_player", p.isPlayer != 0);
+    setInt(L, "current_health", p.currentHealth);
+    setInt(L, "maximum_health", p.maximumHealth);
+    if (!p.raw.empty()) {
+        pushBytes(L, p.raw.data(), p.raw.size());
+        lua_setfield(L, -2, "raw");   // the decoded block, for writing back
+    }
     pushBytes(L, p.palette.rgb.data(), 48 * 3);
     lua_setfield(L, -2, "palette");
     lua_createtable(L, 10, 0);
@@ -373,6 +383,229 @@ void pushPilot(lua_State* L, const omf::Pilot& p) {
         lua_rawseti(L, -2, i);   // by language, 0 English
     }
     lua_setfield(L, -2, "quotes");
+}
+
+// A pilot table (as pushPilot makes it) back into a Pilot: its raw block
+// first, if it has one, then every field the table has.
+void readPilotTable(lua_State* L, int t, omf::Pilot& p) {
+    t = lua_absindex(L, t);
+    lua_getfield(L, t, "raw");
+    if (lua_isstring(L, -1)) {
+        size_t n = 0;
+        const char* r = lua_tolstring(L, -1, &n);
+        omf::Bytes raw(reinterpret_cast<const uint8_t*>(r), reinterpret_cast<const uint8_t*>(r) + n);
+        if (raw.size() >= omf::kPilotBlock) omf::parsePilotBlock(raw, p);
+        else if (raw.size() >= 43) omf::parsePlayerPart(raw.data(), p);
+    }
+    lua_pop(L, 1);
+    auto num = [&](const char* k, auto& v) {
+        lua_getfield(L, t, k);
+        if (lua_isnumber(L, -1)) v = static_cast<std::remove_reference_t<decltype(v)>>(lua_tonumber(L, -1));
+        lua_pop(L, 1);
+    };
+    auto str = [&](const char* k, std::string& v) {
+        lua_getfield(L, t, k);
+        if (lua_isstring(L, -1)) v = lua_tostring(L, -1);
+        lua_pop(L, 1);
+    };
+    auto boolean = [&](const char* k, bool& v) {
+        lua_getfield(L, t, k);
+        if (lua_isboolean(L, -1)) v = lua_toboolean(L, -1);
+        lua_pop(L, 1);
+    };
+    str("name", p.name);
+    num("wins", p.wins);
+    num("losses", p.losses);
+    num("rank", p.rank);
+    num("har", p.harId);
+    num("arm_power", p.armPower);
+    num("leg_power", p.legPower);
+    num("arm_speed", p.armSpeed);
+    num("leg_speed", p.legSpeed);
+    num("armor", p.armor);
+    num("stun_resistance", p.stunResistance);
+    num("power", p.power);
+    num("agility", p.agility);
+    num("endurance", p.endurance);
+    num("offense", p.offense);
+    num("defense", p.defense);
+    num("money", p.money);
+    num("color1", p.color1);
+    num("color2", p.color2);
+    num("color3", p.color3);
+    str("trn_name", p.trnName);
+    str("trn_desc", p.trnDesc);
+    str("trn_image", p.trnImage);
+    num("trn_rank_money", p.trnRankMoney);
+    num("trn_winnings_mult", p.trnWinningsMult);
+    num("pilot_id", p.pilotId);
+    num("force_arena", p.forceArena);
+    num("difficulty", p.difficulty);
+    num("movement", p.movement);
+    lua_getfield(L, t, "enhancements");
+    if (lua_istable(L, -1))
+        for (int i = 0; i < 11; ++i) {
+            lua_rawgeti(L, -1, i);
+            if (lua_isnumber(L, -1)) p.enhancements[size_t(i)] = uint8_t(lua_tointeger(L, -1));
+            lua_pop(L, 1);
+        }
+    lua_pop(L, 1);
+    boolean("secret", p.secret);
+    boolean("only_fight_once", p.onlyFightOnce);
+    num("enemies_inc_unranked", p.enemiesIncUnranked);
+    num("enemies_ex_unranked", p.enemiesExUnranked);
+    num("har_trades", p.harTrades);
+    num("winnings", p.winnings);
+    num("total_value", p.totalValue);
+    num("current_health", p.currentHealth);
+    num("maximum_health", p.maximumHealth);
+    num("photo", p.photoId);
+    bool isPlayer = p.isPlayer != 0;
+    boolean("is_player", isPlayer);
+    p.isPlayer = isPlayer ? 1 : 0;
+    lua_getfield(L, t, "palette");
+    if (lua_isstring(L, -1)) {
+        size_t n = 0;
+        const char* pal = lua_tolstring(L, -1, &n);
+        for (size_t i = 0; i < std::min<size_t>(n, 144); ++i) p.palette.rgb[i] = uint8_t(pal[i]);
+    }
+    lua_pop(L, 1);
+}
+
+// omf.chr_decode(bytes): a tournament save (formats/chr.h) as a table:
+// { pilot, extra, enemies = { { pilot, trn_index, raw } }, palette,
+//   unknown_b, photo = { x, y, w, h, index, rle, img } }
+int omf_chr_decode(lua_State* L) {
+    size_t n = 0;
+    const char* d = luaL_checklstring(L, 1, &n);
+    omf::Bytes b(reinterpret_cast<const uint8_t*>(d), reinterpret_cast<const uint8_t*>(d) + n);
+    omf::ChrFile c;
+    std::string err;
+    if (!omf::loadChr(b, c, &err)) return fail(L, "save", err);
+    lua_createtable(L, 0, 8);
+    pushPilot(L, c.pilot);
+    lua_setfield(L, -2, "pilot");
+    pushBytes(L, c.extra.data(), c.extra.size());
+    lua_setfield(L, -2, "extra");
+    lua_createtable(L, int(c.enemies.size()), 0);
+    for (size_t i = 0; i < c.enemies.size(); ++i) {
+        const auto& e = c.enemies[i];
+        lua_createtable(L, 0, 3);
+        pushPilot(L, e.pilot);
+        pushBytes(L, e.raw.data(), e.raw.size());
+        lua_setfield(L, -2, "raw");   // the 68 bytes (the pilot's first 43 are its own)
+        lua_setfield(L, -2, "pilot");
+        setInt(L, "trn_index", e.trnIndex);
+        lua_rawseti(L, -2, lua_Integer(i + 1));
+    }
+    lua_setfield(L, -2, "enemies");
+    pushBytes(L, c.palette.rgb.data(), 48 * 3);
+    lua_setfield(L, -2, "palette");
+    setInt(L, "unknown_b", c.unknownB);
+    lua_createtable(L, 0, 8);
+    setInt(L, "x", c.photo.x);
+    setInt(L, "y", c.photo.y);
+    setInt(L, "w", c.photo.w);
+    setInt(L, "h", c.photo.h);
+    setInt(L, "index", c.photo.index);
+    pushBytes(L, c.photo.rle.data(), c.photo.rle.size());
+    lua_setfield(L, -2, "rle");
+    pushImage(L, omf::decodeSpriteRle(c.photo.rle, c.photo.w, c.photo.h));
+    lua_setfield(L, -2, "img");
+    lua_setfield(L, -2, "photo");
+    return 1;
+}
+
+// omf.chr_encode(t): the table back into a save's bytes. A new pilot's
+// photo can be { pic = "PLAYERS.PIC", index = n }: that photo is copied.
+int omf_chr_encode(lua_State* L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    omf::ChrFile c;
+    lua_getfield(L, 1, "pilot");
+    luaL_checktype(L, -1, LUA_TTABLE);
+    readPilotTable(L, -1, c.pilot);
+    lua_pop(L, 1);
+    lua_getfield(L, 1, "extra");
+    if (lua_isstring(L, -1)) {
+        size_t n = 0;
+        const char* x = lua_tolstring(L, -1, &n);
+        c.extra.assign(reinterpret_cast<const uint8_t*>(x), reinterpret_cast<const uint8_t*>(x) + n);
+    }
+    lua_pop(L, 1);
+    lua_getfield(L, 1, "enemies");
+    if (lua_istable(L, -1)) {
+        const lua_Integer n = luaL_len(L, -1);
+        for (lua_Integer i = 1; i <= n; ++i) {
+            lua_rawgeti(L, -1, i);
+            omf::ChrEnemy e;
+            lua_getfield(L, -1, "pilot");
+            if (lua_istable(L, -1)) {
+                lua_getfield(L, -1, "raw");
+                if (lua_isstring(L, -1)) {
+                    size_t rn = 0;
+                    const char* r = lua_tolstring(L, -1, &rn);
+                    if (rn == 68) e.raw.assign(reinterpret_cast<const uint8_t*>(r), reinterpret_cast<const uint8_t*>(r) + rn);
+                }
+                lua_pop(L, 1);
+                readPilotTable(L, -1, e.pilot);
+            }
+            lua_pop(L, 1);
+            lua_getfield(L, -1, "trn_index");
+            e.trnIndex = uint8_t(lua_tointeger(L, -1));
+            lua_pop(L, 1);
+            c.enemies.push_back(std::move(e));
+            lua_pop(L, 1);
+        }
+    }
+    lua_pop(L, 1);
+    c.pilot.enemiesIncUnranked = uint16_t(c.enemies.size());
+    lua_getfield(L, 1, "palette");
+    if (lua_isstring(L, -1)) {
+        size_t n = 0;
+        const char* pal = lua_tolstring(L, -1, &n);
+        for (size_t i = 0; i < std::min<size_t>(n, 144); ++i) c.palette.rgb[i] = uint8_t(pal[i]);
+    }
+    lua_pop(L, 1);
+    lua_getfield(L, 1, "unknown_b");
+    c.unknownB = uint32_t(lua_tointeger(L, -1));
+    lua_pop(L, 1);
+    lua_getfield(L, 1, "photo");
+    if (lua_istable(L, -1)) {
+        lua_getfield(L, -1, "pic");
+        if (lua_isstring(L, -1)) {
+            const char* picName = lua_tostring(L, -1);
+            lua_getfield(L, -2, "index");
+            const lua_Integer idx = lua_tointeger(L, -1);
+            lua_pop(L, 1);
+            omf::Bytes pb;
+            omf::PicFile pic;
+            if (E->data.read(picName, pb) && omf::loadPic(pb, pic) && idx >= 0 &&
+                size_t(idx) < pic.photos.size())
+                c.photo = pic.photos[size_t(idx)].sprite;
+        } else {
+            auto geti = [&](const char* k) {
+                lua_getfield(L, -2, k);
+                const lua_Integer v = lua_tointeger(L, -1);
+                lua_pop(L, 1);
+                return v;
+            };
+            c.photo.x = int16_t(geti("x"));
+            c.photo.y = int16_t(geti("y"));
+            c.photo.w = uint16_t(geti("w"));
+            c.photo.h = uint16_t(geti("h"));
+            c.photo.index = uint8_t(geti("index"));
+            lua_getfield(L, -2, "rle");
+            size_t rn = 0;
+            const char* r = lua_tolstring(L, -1, &rn);
+            if (r) c.photo.rle.assign(reinterpret_cast<const uint8_t*>(r), reinterpret_cast<const uint8_t*>(r) + rn);
+            lua_pop(L, 1);
+        }
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+    omf::Bytes out = omf::saveChr(c);
+    pushBytes(L, out.data(), out.size());
+    return 1;
 }
 
 // omf.trn(name): a tournament (docs/tournament.md)
@@ -743,6 +976,33 @@ int sys_load(lua_State* L) {
     return 1;
 }
 
+// sys.saves(ext): the names of the files in the preferences folder ending
+// in `ext` (any case), sorted
+int sys_saves(lua_State* L) {
+    std::string ext = luaL_checkstring(L, 1);
+    for (auto& ch : ext) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+    Vfs dir;
+    lua_newtable(L);
+    if (!dir.mount(prefPath())) return 1;
+    lua_Integer i = 0;
+    for (const auto& e : dir.list()) {
+        std::string up = e.name;
+        for (auto& ch : up) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+        if (up.size() >= ext.size() && up.compare(up.size() - ext.size(), ext.size(), ext) == 0) {
+            lua_pushstring(L, e.name.c_str());
+            lua_rawseti(L, -2, ++i);
+        }
+    }
+    return 1;
+}
+// sys.remove(name): deletes a file in the preferences folder
+int sys_remove(lua_State* L) {
+    std::string name = luaL_checkstring(L, 1);
+    if (name.find('/') != std::string::npos || name.find('\\') != std::string::npos) return 0;
+    lua_pushboolean(L, std::remove((prefPath() + name).c_str()) == 0);
+    return 1;
+}
+
 void lib(lua_State* L, const char* name, const luaL_Reg* fns) {
     lua_newtable(L);
     luaL_setfuncs(L, fns, 0);
@@ -763,7 +1023,7 @@ void registerLuaApi(lua_State* L, Engine& e) {
     lua_setfield(L, -2, "__gc");
     lua_pop(L, 1);
 
-    static const luaL_Reg omfl[] = {{"bk", omf_bk}, {"af", omf_af}, {"pic", omf_pic}, {"trn", omf_trn}, {"lang", omf_lang},
+    static const luaL_Reg omfl[] = {{"bk", omf_bk}, {"af", omf_af}, {"pic", omf_pic}, {"trn", omf_trn}, {"chr_decode", omf_chr_decode}, {"chr_encode", omf_chr_encode}, {"lang", omf_lang},
                                     {"altpals", omf_altpals}, {"load_sounds", omf_load_sounds},
                                     {"load_fonts", omf_load_fonts}, {nullptr, nullptr}};
     static const luaL_Reg gfxl[] = {
@@ -783,7 +1043,8 @@ void registerLuaApi(lua_State* L, Engine& e) {
     static const luaL_Reg fsl[] = {{"mounted", fs_mounted}, {"exists", fs_exists}, {"list", fs_list},
                                    {"read", fs_read}, {nullptr, nullptr}};
     static const luaL_Reg sysl[] = {{"log", sys_log}, {"ticks", sys_ticks}, {"quit", sys_quit},
-                                    {"save", sys_save}, {"load", sys_load}, {nullptr, nullptr}};
+                                    {"save", sys_save}, {"load", sys_load}, {"saves", sys_saves},
+                                    {"remove", sys_remove}, {nullptr, nullptr}};
     lib(L, "omf", omfl);
     lib(L, "gfx", gfxl);
     lib(L, "audio", audiol);
